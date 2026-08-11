@@ -33,6 +33,7 @@ interface ResolveMcpReferencesParams {
   customerEmail?: string;
   accountName?: string;
   accountType?: string;
+  productName?: string;
   projectName?: string;
   tagName?: string;
 }
@@ -169,7 +170,8 @@ async function fetchCustomerEmailRecords(params: FetchCustomerEmailRecordsParams
       requiresUserAuth: true,
     });
 
-    const rawRecords = extractRecordsArray({ response, recordsKey: 'customers' });
+    // '/partners/customers' nests its array under data.records, not data.customers
+    const rawRecords = extractRecordsArray({ response, recordsKey: 'records' });
     const pageRecords: CustomerEmailListRecord[] = [];
 
     for (const rawRecord of rawRecords) {
@@ -221,7 +223,8 @@ export async function resolveMcpReferences(params: ResolveMcpReferencesParams): 
       client,
       path: '/partners/customers',
       search: params.customerName.trim(),
-      recordsKey: 'customers',
+      // '/partners/customers' nests its array under data.records, not data.customers
+      recordsKey: 'records',
       nameField: 'customer',
     });
     resolutions.push(
@@ -258,6 +261,19 @@ export async function resolveMcpReferences(params: ResolveMcpReferencesParams): 
     });
     resolutions.push(
       buildFieldResolution({ field: 'accountName', searchTerm: params.accountName.trim(), records: accountRecords })
+    );
+  }
+
+  if (params.productName && params.productName.trim() !== '') {
+    const productRecords = await fetchListRecords({
+      client,
+      path: '/partners/products',
+      search: params.productName.trim(),
+      recordsKey: 'products',
+      nameField: 'name',
+    });
+    resolutions.push(
+      buildFieldResolution({ field: 'productName', searchTerm: params.productName.trim(), records: productRecords })
     );
   }
 
@@ -325,6 +341,10 @@ function extractRecordsArray(params: ExtractRecordsArrayParams): unknown[] {
   const { response, recordsKey } = params;
   if (!response || typeof response !== 'object') return [];
 
+  // Some partner list endpoints (chart-of-accounts, tags) send the bare array as the whole
+  // response body, with no wrapper key at all — check this before any property lookup below.
+  if (Array.isArray(response)) return response;
+
   const responseObject = response as Record<string, unknown>;
   const directArray = responseObject[recordsKey];
   if (Array.isArray(directArray)) return directArray;
@@ -332,6 +352,14 @@ function extractRecordsArray(params: ExtractRecordsArrayParams): unknown[] {
   const dataObject = responseObject.data;
   if (dataObject && typeof dataObject === 'object') {
     const nestedArray = (dataObject as Record<string, unknown>)[recordsKey];
+    if (Array.isArray(nestedArray)) return nestedArray;
+  }
+
+  // The products list endpoint nests its payload under `message` instead of `data`
+  // (`res.json({ status, results, message: { ...findAllResult } })`).
+  const messageObject = responseObject.message;
+  if (messageObject && typeof messageObject === 'object') {
+    const nestedArray = (messageObject as Record<string, unknown>)[recordsKey];
     if (Array.isArray(nestedArray)) return nestedArray;
   }
 
@@ -349,6 +377,16 @@ function extractRecordUuid(params: ExtractRecordUuidParams): string | null {
   }
   if (typeof recordObject.uuid === 'string' && recordObject.uuid.trim() !== '') {
     return recordObject.uuid.trim();
+  }
+  // Physical/bank-connected accounts (and some equity/category-physical accounts) never
+  // get the `id`/`uuid` fields populated in a partner response — only `accUuid` (and its
+  // synced twin `accountUuid`) — so accounts would otherwise be silently dropped here and
+  // resolve_references would report `not_found` for accounts that plainly exist.
+  if (typeof recordObject.accUuid === 'string' && recordObject.accUuid.trim() !== '') {
+    return recordObject.accUuid.trim();
+  }
+  if (typeof recordObject.accountUuid === 'string' && recordObject.accountUuid.trim() !== '') {
+    return recordObject.accountUuid.trim();
   }
   return null;
 }

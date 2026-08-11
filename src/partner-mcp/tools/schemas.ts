@@ -87,7 +87,7 @@ export const playbooksInputSchema = z.object({
     .string()
     .optional()
     .describe(
-      'Optional playbook id (e.g. pay_vendor_bill, migration_import, month_end_review). Omit to list all playbooks or use search.',
+      'Optional playbook id (e.g. pay_vendor_bill, migration_import, budget_import, month_end_review, setup_accounts_and_import_transactions, plan_budget_and_review_actuals). Omit to list all playbooks or use search.',
     ),
   search: z
     .string()
@@ -104,6 +104,7 @@ export const resolveReferencesInputSchema = z.object({
     .enum(['Assets', 'Liabilities', 'Equity', 'Income', 'Expenses'])
     .optional()
     .describe('Optional account type filter when resolving accountName (case-sensitive, plural).'),
+  productName: z.string().optional().describe('Product/service name to resolve to productUuid.'),
   projectName: z.string().optional().describe('Project name to resolve to projectUuid.'),
   tagName: z.string().optional().describe('Tag name to resolve to tagUuid.'),
 });

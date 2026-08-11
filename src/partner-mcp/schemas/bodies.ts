@@ -12,6 +12,66 @@ export const passthroughBodySchema = z
   .record(z.string(), z.unknown())
   .describe('JSON request body forwarded to the COUNT partner API. Use partner API field names.');
 
+export const excludeTransactionsBulkBodySchema = z
+  .object({
+    transactionUuids: z
+      .array(externalUuidSchema)
+      .min(1)
+      .max(100)
+      .optional()
+      .describe('External transaction UUIDs from list_transactions or get_transaction. Mutually exclusive with startDate/endDate.'),
+    startDate: isoDateSchema.optional().describe('Filter postedDate from this date (inclusive). Requires endDate. Mutually exclusive with transactionUuids.'),
+    endDate: isoDateSchema.optional().describe('Filter postedDate through this date (inclusive). Requires startDate.'),
+    excluded: z.boolean().describe('true to exclude (hide from the ledger), false to un-exclude.'),
+  })
+  .refine((body) => Boolean(body.transactionUuids) !== Boolean(body.startDate || body.endDate), {
+    message: 'Pass either transactionUuids or startDate/endDate, not both or neither.',
+  });
+
+export const completeConnectLinkBodySchema = z.object({
+  linkToken: z.string().min(1).describe('The `linkToken` returned by COUNT_create_connect_link.'),
+});
+
+export const setOpeningBalanceBodySchema = z.object({
+  rows: z
+    .array(
+      z.object({
+        accountUuid: externalUuidSchema.describe('External account UUID from list_accounts.'),
+        debit: partnerNumericValueSchema.describe('Opening debit amount for this account (0 if none).'),
+        credit: partnerNumericValueSchema.describe('Opening credit amount for this account (0 if none).'),
+      })
+    )
+    .min(1)
+    .describe('Opening balance rows. Total debits must equal total credits across all rows.'),
+  replaceExisting: z
+    .boolean()
+    .optional()
+    .describe(
+      'Required (true) to overwrite an existing draft or published opening balance for this workspace. Omitted/false rejects with 409 if one already exists — use get_opening_balance to check first.'
+    ),
+});
+
+export const createReconciliationBodySchema = z.object({
+  accountUuid: externalUuidSchema.describe('External account UUID from list_accounts.'),
+  endingBalanceDate: isoDateSchema.describe('Bank/statement ending date for this reconciliation period (YYYY-MM-DD).'),
+  endingBalanceAmount: partnerNumericValueSchema.describe('Statement ending balance for the account.'),
+});
+
+export const completeReconciliationBodySchema = z.object({
+  autoReconcile: z
+    .boolean()
+    .optional()
+    .describe(
+      'When true, also marks unreviewed journal entries in the period as reviewed and reconciles them. Defaults to false, which only reconciles entries already marked reviewed.'
+    ),
+});
+
+export const updateWorkspaceBodySchema = z.object({
+  cutoverDate: isoDateSchema.describe(
+    'New workspace cutover date (YYYY-MM-DD). Moving it forward is only allowed when the workspace has no posted journal entries yet.'
+  ),
+});
+
 export const createTransactionBodySchema = z
   .object({
     accUuid: externalUuidSchema.describe('Bank/cash account UUID from list_accounts.'),
@@ -72,6 +132,15 @@ export const changeTransactionCategoryBodySchema = z
   })
   .passthrough();
 
+export const bulkChangeTransactionCategoryBodySchema = z.object({
+  categoryAccountUuid: externalUuidSchema.nullable().describe('Category account UUID, or null to uncategorize.'),
+  transactionUuids: z
+    .array(externalUuidSchema)
+    .min(1)
+    .max(100)
+    .describe('External transaction UUIDs from list_transactions or get_transaction.'),
+});
+
 export const assignTransactionToBillsInvoicesBodySchema = z.object({
   matchingType: z.enum(['invoice', 'bill']).describe('Whether paying invoices or bills.'),
   records: z
@@ -85,24 +154,6 @@ export const assignTransactionToBillsInvoicesBodySchema = z.object({
     .min(1),
   withCaution: z.boolean().optional(),
   parentCategoryAccountUuid: externalUuidSchema.optional(),
-});
-
-export const excludeTransactionsBulkBodySchema = z.object({
-  transactionUuids: z
-    .array(externalUuidSchema)
-    .min(1)
-    .max(100)
-    .describe('External transaction UUIDs from list_transactions or get_transaction.'),
-  excluded: z.boolean().describe('true to exclude (hide from the ledger), false to un-exclude.'),
-});
-
-export const bulkChangeTransactionCategoryBodySchema = z.object({
-  categoryAccountUuid: externalUuidSchema.nullable().describe('Category account UUID, or null to uncategorize.'),
-  transactionUuids: z
-    .array(externalUuidSchema)
-    .min(1)
-    .max(100)
-    .describe('External transaction UUIDs from list_transactions or get_transaction.'),
 });
 
 const splitTransactionCategoryRowSchema = z
@@ -126,47 +177,7 @@ export const splitTransactionBodySchema = z
   .passthrough()
   .describe('Split a transaction into a parent row plus child rows before bill/invoice assignment.');
 
-export const setOpeningBalanceBodySchema = z.object({
-  rows: z
-    .array(
-      z.object({
-        accountUuid: externalUuidSchema.describe('External account UUID from list_accounts.'),
-        debit: partnerNumericValueSchema.describe('Opening debit amount for this account (0 if none).'),
-        credit: partnerNumericValueSchema.describe('Opening credit amount for this account (0 if none).'),
-      })
-    )
-    .min(1)
-    .describe('Opening balance rows. Total debits must equal total credits across all rows.'),
-  replaceExisting: z
-    .boolean()
-    .optional()
-    .describe(
-      'Required (true) to overwrite an existing draft or published opening balance for this workspace. Omitted/false rejects with 409 if one already exists — use get_opening_balance to check first.'
-    ),
-});
-
-export const createReconciliationBodySchema = z.object({
-  accountUuid: externalUuidSchema.describe('External account UUID from list_accounts.'),
-  endingBalanceDate: isoDateSchema.describe('Bank/statement ending date for this reconciliation period (YYYY-MM-DD).'),
-  endingBalanceAmount: partnerNumericValueSchema.describe('Statement ending balance for the account.'),
-});
-
-export const completeReconciliationBodySchema = z.object({
-  autoReconcile: z
-    .boolean()
-    .optional()
-    .describe(
-      'When true, also marks unreviewed journal entries in the period as reviewed and reconciles them. Defaults to false, which only reconciles entries already marked reviewed.'
-    ),
-});
-
-export const updateWorkspaceBodySchema = z.object({
-  cutoverDate: isoDateSchema.describe(
-    'New workspace cutover date (YYYY-MM-DD). Moving it forward is only allowed when the workspace has no posted journal entries yet.'
-  ),
-});
-
-export const createAccountBodySchema = z
+const createAccountBodyFieldsSchema = z
   .object({
     name: z.string().min(1).describe('Account display name.'),
     subTypeId: z.number().int().positive().describe('Integer sub-type id from list_account_sub_types.'),
@@ -174,14 +185,27 @@ export const createAccountBodySchema = z
     currency: z.string().optional(),
     description: z.string().optional(),
     color: z.string().optional(),
-    parentAccountId: z.number().int().optional(),
+    parentAccountUuid: externalUuidSchema
+      .optional()
+      .describe('Parent account UUID from list_accounts when creating a sub-account.'),
     institutionId: z.number().int().optional(),
     taxes: z.array(z.number()).optional(),
     status: z.enum(['active', 'inactive']).optional(),
   })
   .passthrough();
 
-export const updateAccountBodySchema = createAccountBodySchema.partial().passthrough();
+export const createAccountBodySchema = createAccountBodyFieldsSchema.superRefine((body, context) => {
+  if (Object.prototype.hasOwnProperty.call(body, 'parentAccountId')) {
+    context.addIssue({
+      code: z.ZodIssueCode.custom,
+      message:
+        'Use parentAccountUuid from list_accounts; numeric parentAccountId is not accepted on partner account create requests.',
+      path: ['parentAccountId'],
+    });
+  }
+});
+
+export const updateAccountBodySchema = createAccountBodyFieldsSchema.partial().passthrough();
 
 export const bulkCreateAccountsBodySchema = z.object({
   accounts: z
@@ -323,13 +347,20 @@ export const createRecurringInvoiceTemplateBodySchema = createInvoiceBodyObjectS
   })
   .passthrough();
 
+export const resumeRecurringInvoiceTemplateBodySchema = z.object({
+  nextInvoiceDate: isoDateSchema.describe(
+    'Required by the partner API to resume a paused template — the next date an invoice should be generated.'
+  ),
+});
+
 export const sendInvoiceBodySchema = z.object({
-  recipients: z.array(z.string()).optional(),
+  to: z
+    .string()
+    .optional()
+    .describe('Recipient email address (comma-separated for multiple). Defaults to the customer\'s first contact email when omitted.'),
   subject: z.string().optional(),
   message: z.string().optional(),
-  attachPdf: z.boolean().optional(),
-  cc: z.array(z.string()).optional(),
-  bcc: z.array(z.string()).optional(),
+  sendCopy: z.string().optional().describe('A single email address to also send a copy to.'),
 });
 
 export const invoiceAttachmentsBodySchema = z.object({
@@ -504,7 +535,7 @@ export const createTaskBodySchema = z
 
 export const createProductBodySchema = z
   .object({
-    name: z.string().optional(),
+    name: z.string().min(1).describe('Required — the underlying model rejects a missing name with a raw database error, not a clean 400.'),
     categoryAccountUuid: externalUuidSchema.optional(),
     purchaseCategoryAccountUuid: externalUuidSchema.optional(),
     taxUuids: z.array(externalUuidSchema).optional(),
@@ -513,8 +544,8 @@ export const createProductBodySchema = z
 
 export const createVendorBodySchema = z
   .object({
-    vendor: z.string().min(1).optional().describe('Vendor display name (alias for name).'),
-    name: z.string().min(1).optional().describe('Vendor display name.'),
+    vendor: z.string().optional().describe('Vendor display name (alias for name).'),
+    name: z.string().optional().describe('Vendor display name.'),
     email: z.string().optional(),
   })
   .passthrough()

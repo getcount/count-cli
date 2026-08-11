@@ -4,6 +4,7 @@ import {
   commaSeparatedUuidsSchema,
   externalUuidSchema,
   isoDateSchema,
+  isoDateTimeSchema,
   paginationQuerySchema,
   partnerAccountTypeSchema,
   searchQuerySchema,
@@ -26,10 +27,30 @@ export const listTransactionsQuerySchema = paginationQuerySchema
     tagUuids: commaSeparatedUuidsSchema.describe('Comma-separated tag UUIDs or array.'),
     startDate: isoDateSchema.optional().describe('Filter postedDate from this date (inclusive).'),
     endDate: isoDateSchema.optional().describe('Filter postedDate through this date (inclusive).'),
+    updatedFrom: isoDateTimeSchema
+      .optional()
+      .describe('Filter to transactions last modified on or after this date/time — for incremental sync.'),
+    updatedTo: isoDateTimeSchema
+      .optional()
+      .describe('Filter to transactions last modified on or before this date/time — for incremental sync.'),
     transactionTypes: transactionTypeFilterSchema,
     type: transactionTypeFilterSchema.describe('Alias for transactionTypes — use one or the other, not both.'),
     reviewed: booleanQuerySchema.describe('Filter by review status.'),
     reconciled: booleanQuerySchema.describe('Filter by reconciliation status.'),
+    pending: booleanQuerySchema.describe('Filter by pending status.'),
+    excluded: booleanQuerySchema.describe('Filter by excluded status.'),
+    currency: z.string().optional().describe('ISO 4217 currency code filter.'),
+    forAttachment: booleanQuerySchema.describe('Bill/invoice picker search mode — excludes original_amount from amount search.'),
+    status: z
+      .union([z.string(), z.array(z.string())])
+      .optional()
+      .describe(
+        'Status tokens such as notAttachedBill, notAttachedInvoice, pending, excluded, reviewed, reconciled.',
+      ),
+    transactionLevel: z
+      .enum(['split', 'splitParent'])
+      .optional()
+      .describe('Controls split parent vs child rows. Default is split.'),
   })
   .describe('List transaction filters.');
 
@@ -78,6 +99,12 @@ export const listBillsQuerySchema = paginationQuerySchema.merge(searchQuerySchem
   endDate: isoDateSchema.optional(),
   startDueDate: isoDateSchema.optional(),
   endDueDate: isoDateSchema.optional(),
+  updatedFrom: isoDateTimeSchema
+    .optional()
+    .describe('Filter to bills last modified on or after this date/time — for incremental sync.'),
+  updatedTo: isoDateTimeSchema
+    .optional()
+    .describe('Filter to bills last modified on or before this date/time — for incremental sync.'),
   amount: z.coerce.number().optional().describe('Amount filter value.'),
   amountOperator: z.enum(['eq', 'gte', 'lte', 'gt', 'lt']).optional().describe('Amount comparison operator.'),
 });
@@ -89,17 +116,14 @@ export const listInvoicesQuerySchema = paginationSearchQuerySchema.extend({
   customerUuids: commaSeparatedUuidsSchema,
   startDate: isoDateSchema.optional(),
   endDate: isoDateSchema.optional(),
+  updatedFrom: isoDateTimeSchema
+    .optional()
+    .describe('Filter to invoices last modified on or after this date/time — for incremental sync.'),
+  updatedTo: isoDateTimeSchema
+    .optional()
+    .describe('Filter to invoices last modified on or before this date/time — for incremental sync.'),
   invoiceType: z.enum(['invoice', 'estimate', 'memo']).optional(),
   isDraft: booleanQuerySchema,
-});
-
-export const listRecurringInvoiceTemplatesQuerySchema = paginationSearchQuerySchema.extend({
-  isDraft: z
-    .union([z.boolean(), z.enum(['true', 'false', 'all'])])
-    .optional()
-    .describe(
-      'Draft filter: true returns only templates still seeded from a draft invoice, false (default) returns only active templates, all returns both.'
-    ),
 });
 
 export const listProjectsQuerySchema = paginationSearchQuerySchema.extend({
@@ -161,6 +185,7 @@ export const trialBalanceReportQuerySchema = z.object({
   tagUuids: commaSeparatedUuidsSchema,
   noTags: booleanQuerySchema,
   accountType: partnerAccountTypeSchema,
+  reportType: z.enum(['accrual', 'cash']).optional(),
 });
 
 export const profitAndLossReportQuerySchema = z.object({
@@ -186,6 +211,7 @@ export const profitAndLossReportQuerySchema = z.object({
   isPnLByTag: booleanQuerySchema,
   includeNoTag: booleanQuerySchema,
   reportYear: z.enum(['financial', 'calendar']).optional(),
+  reportType: z.enum(['accrual', 'cash']).optional(),
 });
 
 export const balanceSheetReportQuerySchema = z.object({
@@ -199,6 +225,55 @@ export const balanceSheetReportQuerySchema = z.object({
   accountUuids: commaSeparatedUuidsSchema,
   tags: commaSeparatedUuidsSchema,
   tagUuids: commaSeparatedUuidsSchema,
+  reportType: z.enum(['accrual', 'cash']).optional(),
+});
+
+const agedDocumentsReportQuerySchema = z.object({
+  asOfDate: isoDateSchema.optional().describe('As-of date for aging (YYYY-MM-DD). Alias for endDate — supply one.'),
+  endDate: isoDateSchema.optional().describe('Alias for asOfDate.'),
+  currency: z.string().optional().describe('Defaults to workspace currency.'),
+  agingBasis: z
+    .enum(['dueDate', 'postedDate', 'documentDate'])
+    .optional()
+    .describe('Age documents off dueDate (default) or postedDate/documentDate (deprecated alias for postedDate).'),
+  tagUuids: commaSeparatedUuidsSchema,
+});
+
+export const agedReceivablesReportQuerySchema = agedDocumentsReportQuerySchema;
+export const agedPayablesReportQuerySchema = agedDocumentsReportQuerySchema;
+
+export const salesByProductServiceReportQuerySchema = z.object({
+  startDate: isoDateSchema.optional().describe('Period start (YYYY-MM-DD).'),
+  endDate: isoDateSchema.optional().describe('Period end (YYYY-MM-DD).'),
+  currency: z.string().optional().describe('Defaults to workspace currency.'),
+  transactionStatus: z
+    .enum(['all', 'reviewed', 'unreviewed', 'reconciled', 'unreconciled'])
+    .optional(),
+  productUuids: commaSeparatedUuidsSchema,
+  reportType: z.enum(['accrual', 'cash']).optional(),
+});
+
+export const salesByCustomerReportQuerySchema = z.object({
+  startDate: isoDateSchema.optional().describe('Period start (YYYY-MM-DD).'),
+  endDate: isoDateSchema.optional().describe('Period end (YYYY-MM-DD).'),
+  currency: z.string().optional().describe('Defaults to workspace currency.'),
+  transactionStatus: z
+    .enum(['all', 'reviewed', 'unreviewed', 'reconciled', 'unreconciled'])
+    .optional(),
+  customerUuids: commaSeparatedUuidsSchema,
+  reportType: z.enum(['accrual', 'cash']).optional(),
+});
+
+export const customerActivityReportQuerySchema = z.object({
+  startDate: isoDateSchema.optional().describe('Period start (YYYY-MM-DD).'),
+  endDate: isoDateSchema.optional().describe('Period end (YYYY-MM-DD).'),
+  currency: z.string().optional().describe('Defaults to workspace currency.'),
+  transactionStatus: z
+    .enum(['all', 'reviewed', 'unreviewed', 'reconciled', 'unreconciled'])
+    .optional(),
+  customerUuids: commaSeparatedUuidsSchema,
+  projectUuids: commaSeparatedUuidsSchema,
+  reportType: z.enum(['accrual', 'cash']).optional(),
 });
 
 export const workspaceStatsQuerySchema = z.object({

@@ -59,6 +59,7 @@ const LOCAL_GUIDANCE_TOOLS = new Set([
 
 const BULK_TOOL_BODY_FIELDS: Record<string, { bodyField: string; itemLabel: string; itemPluralLabel?: string }> = {
   COUNT_bulk_create_transactions: { bodyField: 'transactions', itemLabel: 'transaction' },
+  COUNT_bulk_create_accounts: { bodyField: 'accounts', itemLabel: 'account' },
   COUNT_bulk_create_customers: { bodyField: 'customers', itemLabel: 'customer' },
   COUNT_bulk_update_customers: { bodyField: 'customers', itemLabel: 'customer' },
   COUNT_bulk_create_journal_entries: {
@@ -118,6 +119,7 @@ export function validateMcpPayload(params: ValidateMcpPayloadParams): ValidateMc
   validateBulkEnvelope({ toolName, body, issues });
   validateLegacyBillListQuery({ toolName, query, issues });
   validateLegacyBillBodyFields({ toolName, body, issues });
+  validateLegacyAccountCreateBodyFields({ toolName, body, issues });
   validateRequiredFieldsForTool({ toolName, body, issues });
   validateSchemaShape({ toolName, body, query, issues });
 
@@ -326,6 +328,65 @@ function validateLegacyBillBodyFields(params: ValidateLegacyBillBodyFieldsParams
         message: 'Use categoryAccountUuid from list_accounts instead of categoryAccountId.',
       });
     }
+  });
+}
+
+interface RejectNumericParentAccountIdOnAccountRowParams {
+  accountObject: Record<string, unknown>;
+  pathPrefix: string;
+  issues: McpPayloadValidationIssue[];
+}
+
+function rejectNumericParentAccountIdOnAccountRow(params: RejectNumericParentAccountIdOnAccountRowParams): void {
+  const { accountObject, pathPrefix, issues } = params;
+
+  if (!Object.prototype.hasOwnProperty.call(accountObject, 'parentAccountId')) {
+    return;
+  }
+
+  issues.push({
+    path: `${pathPrefix}.parentAccountId`,
+    code: 'legacy_numeric_field',
+    message:
+      'Use parentAccountUuid from list_accounts; numeric parentAccountId is not accepted on partner account create requests.',
+  });
+}
+
+interface ValidateLegacyAccountCreateBodyFieldsParams {
+  toolName: string;
+  body?: Record<string, unknown>;
+  issues: McpPayloadValidationIssue[];
+}
+
+function validateLegacyAccountCreateBodyFields(params: ValidateLegacyAccountCreateBodyFieldsParams): void {
+  const { toolName, body, issues } = params;
+  if (!body) {
+    return;
+  }
+
+  if (toolName === 'COUNT_create_account') {
+    rejectNumericParentAccountIdOnAccountRow({ accountObject: body, pathPrefix: 'body', issues });
+    return;
+  }
+
+  if (toolName !== 'COUNT_bulk_create_accounts') {
+    return;
+  }
+
+  const accounts = body.accounts;
+  if (!Array.isArray(accounts)) {
+    return;
+  }
+
+  accounts.forEach((_account, index) => {
+    if (!_account || typeof _account !== 'object' || Array.isArray(_account)) {
+      return;
+    }
+    rejectNumericParentAccountIdOnAccountRow({
+      accountObject: _account as Record<string, unknown>,
+      pathPrefix: `body.accounts[${index}]`,
+      issues,
+    });
   });
 }
 
@@ -710,7 +771,8 @@ function classifyUuidReferenceFieldPath(params: ClassifyUuidReferenceFieldPathPa
   if (
     fieldPath.includes('accUuid') ||
     fieldPath.includes('categoryAccountUuid') ||
-    fieldPath.includes('accountUuid')
+    fieldPath.includes('accountUuid') ||
+    fieldPath.includes('parentAccountUuid')
   ) {
     return 'account';
   }

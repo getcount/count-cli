@@ -38,6 +38,14 @@ export const isoDateSchema = z
   .regex(/^\d{4}-\d{2}-\d{2}$/, 'Must be YYYY-MM-DD.')
   .describe('Calendar date in YYYY-MM-DD format.');
 
+export const isoDateTimeSchema = z
+  .string()
+  .regex(
+    /^\d{4}-\d{2}-\d{2}(T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:\d{2})?)?$/,
+    'Must be YYYY-MM-DD or a full ISO-8601 datetime.',
+  )
+  .describe('Calendar date (YYYY-MM-DD) or full ISO-8601 datetime, compared against the record\'s last-modified time.');
+
 export const pageSchema = z.coerce
   .number()
   .int('page must be an integer.')

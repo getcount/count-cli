@@ -38,7 +38,7 @@ const rawTools: Omit<ToolDefinition, 'inputSchema'>[] = [
     name: 'COUNT_playbooks',
     title: 'COUNT Playbooks',
     description:
-      'End-to-end accounting workflows with ordered steps and tool names. Call before multi-step tasks such as paying a vendor bill, creating and sending an invoice, bulk migration imports, chart-of-accounts setup with transaction import, budget planning with actuals review, or month-end review. Optional input: `playbook` (id) or `search` (free text). Omit both to list all playbooks with summaries. Playbook ids: pay_vendor_bill, create_invoice_and_send, migration_import, budget_import, month_end_review, setup_accounts_and_import_transactions, plan_budget_and_review_actuals.',
+      'End-to-end accounting workflows with ordered steps and tool names. Call before multi-step tasks such as paying a vendor bill, creating and sending an invoice, activating a recurring invoice template, applying a credit memo, bulk migration imports, chart-of-accounts setup with transaction import, budget planning with actuals review, or month-end review. Optional input: `playbook` (id) or `search` (free text). Omit both to list all playbooks with summaries. Playbook ids: pay_vendor_bill, create_invoice_and_send, activate_recurring_invoice_template, apply_credit_memo_to_invoice, migration_import, budget_import, month_end_review, setup_accounts_and_import_transactions, plan_budget_and_review_actuals.',
     method: 'GET',
     pathTemplate: '/__local/playbooks',
     requiresUserAuth: false,
@@ -49,7 +49,7 @@ const rawTools: Omit<ToolDefinition, 'inputSchema'>[] = [
     name: 'COUNT_resolve_references',
     title: 'Resolve Name References',
     description:
-      'Resolve human-readable vendor, customer, account, project, or tag names to external COUNT UUIDs for this workspace. Pass one or more name fields; each returns uuid, matchConfidence (exact/fuzzy/ambiguous/not_found), and candidates when ambiguous. Use before bulk imports instead of guessing UUIDs from large list results.',
+      'Resolve human-readable vendor, customer, product, account, project, or tag names to external COUNT UUIDs for this workspace. Pass one or more name fields; each returns uuid, matchConfidence (exact/fuzzy/ambiguous/not_found), and candidates when ambiguous. Use before bulk imports instead of guessing UUIDs from large list results.',
     method: 'GET',
     pathTemplate: '/__local/resolve-references',
     requiresUserAuth: false,
@@ -105,7 +105,7 @@ const rawTools: Omit<ToolDefinition, 'inputSchema'>[] = [
     name: 'COUNT_create_transaction',
     title: 'Create Transaction',
     description:
-      'Create a register/bank transaction in the authenticated COUNT workspace. **Set the category, vendor/customer, project, tags, and taxes in this single call — do NOT follow up with `change_transaction_category` when you already know the category at creation time.** The create endpoint resolves the category UUID, posts the journal entries, and writes tax associations atomically. Required body: `accUuid` (account UUID from `list_accounts` — the bank/cash account the money moves through), `amount` (positive decimal — see sign convention below), and either `postedDate` or `date` (YYYY-MM-DD). Optional body: `description`, `currency`, `type` (`Expense` | `Income` | `Transfer` | `Journal Entry` — case-sensitive, but lowercase `expense`/`income`/`transfer`/`journal`/`journal_entry` are also accepted and normalized server-side), `categoryAccountUuid` (income/expense category — same UUID source as `accUuid`; **set this here at creation, no separate `change_transaction_category` call needed**), `vendorUuid`, `customerUuid`, `projectUuid`, `tagUuids: string[]`, `taxes: number[]` (numeric internal tax ids — taxes are not yet UUID-resolved on the partner API), `notes`, `authorizedDate`. **Sign convention**: pass `amount` as a positive number; the server flips the sign for income internally. **Type omission**: when `type` is not sent, the server infers it from the category-account type. **FK resolution**: `vendorUuid`/`customerUuid`/`projectUuid`/`tagUuids` are resolved into the internal numeric ids the service expects; do not send `vendorId`/`customerId`/`projectId`/`tags` numeric arrays unless you really do have internal ids. **Use `change_transaction_category` only to modify the category on an EXISTING transaction.**',
+      'Create a register/bank transaction in the authenticated COUNT workspace. **Set the category, vendor/customer, project, tags, and taxes in this single call — do NOT follow up with `change_transaction_category` when you already know the category at creation time.** The create endpoint resolves the category UUID, posts the journal entries, and writes tax associations atomically. Required body: `accUuid` (account UUID from `list_accounts` — the bank/cash account the money moves through), `amount` (positive decimal — see sign convention below), `type` (`Expense` | `Income` | `Transfer` | `Journal Entry` — case-sensitive, but lowercase `expense`/`income`/`transfer`/`journal`/`journal_entry` are also accepted and normalized server-side; **there is no server-side default — omitting `type` throws a database error, always send it explicitly**), and either `postedDate` or `date` (YYYY-MM-DD). Optional body: `description`, `currency`, `categoryAccountUuid` (income/expense category — same UUID source as `accUuid`; **set this here at creation, no separate `change_transaction_category` call needed**; cannot target a system control account — Accounts Payable, Accounts Receivable, Retained Earnings, Accumulated Depreciation all return 400), `vendorUuid`, `customerUuid`, `projectUuid`, `tagUuids: string[]`, `taxes: number[]` (numeric internal tax ids — taxes are not yet UUID-resolved on the partner API), `notes`, `authorizedDate`. **Sign convention**: pass `amount` as a positive number; the server flips the sign for income internally. **`type: "Transfer"` is not fully supported through this UUID-based tool** — the service requires an internal numeric `transferToAccountId`/`transferFromAccountId` that this tool has no UUID equivalent for; expect a 400 on Transfer rows today. **FK resolution**: `vendorUuid`/`customerUuid`/`projectUuid`/`tagUuids` are resolved into the internal numeric ids the service expects; do not send `vendorId`/`customerId`/`projectId`/`tags` numeric arrays unless you really do have internal ids. **Use `change_transaction_category` only to modify the category on an EXISTING transaction.**',
     method: 'POST',
     pathTemplate: '/partners/transactions',
     requiresUserAuth: true,
@@ -116,7 +116,7 @@ const rawTools: Omit<ToolDefinition, 'inputSchema'>[] = [
     name: 'COUNT_bulk_create_transactions',
     title: 'Bulk Create Transactions',
     description:
-      'Create up to 100 register/bank transactions in a single call. Body: `{ "transactions": [<row>, ...] }` where each `<row>` uses the EXACT same shape as `COUNT_create_transaction` (required `accUuid`, `amount`, `postedDate`/`date`; optional `description`, `currency`, `type`, `categoryAccountUuid`, `vendorUuid`, `customerUuid`, `projectUuid`, `tagUuids: string[]`, `taxes: number[]`, `notes`, `authorizedDate`). **Set the category, vendor/customer, project, tags, and taxes ON EACH ROW in this single call — no follow-up `change_transaction_category` needed.** **Partial-success contract**: each row runs in its own DB transaction; one row failing never rolls back another row\'s writes. Response envelope: `{ "successCount": N, "errorCount": M, "results": [{ "index": 0, "success": true, "transaction": {...} } | { "index": 1, "success": false, "error": "..." }, ...] }` — read `errorCount` first; if non-zero, iterate `results` and only retry the rows where `success: false`. The HTTP status is always `201` when the batch was accepted, even if all rows failed. **Cap**: 100 rows per call (split larger imports into multiple calls). **Recommended batch size**: ~25 rows for large historical imports (e.g. billing-system backfills); larger batches increase timeout risk. **Use cases**: ingest a CSV of bank transactions, replay a missed sync window, backfill historical activity. For a single transaction, prefer `COUNT_create_transaction` — the response shape is simpler.',
+      'Create up to 100 register/bank transactions in a single call. Body: `{ "transactions": [<row>, ...] }` where each `<row>` uses the EXACT same shape as `COUNT_create_transaction` — including the same constraints: `type` is effectively required (no server default), `type: "Transfer"` rows are not fully supported through this UUID-based tool, and `categoryAccountUuid` cannot target a system control account (required `accUuid`, `amount`, `type`, `postedDate`/`date`; optional `description`, `currency`, `categoryAccountUuid`, `vendorUuid`, `customerUuid`, `projectUuid`, `tagUuids: string[]`, `taxes: number[]`, `notes`, `authorizedDate`). **Set the category, vendor/customer, project, tags, and taxes ON EACH ROW in this single call — no follow-up `change_transaction_category` needed.** **Partial-success contract**: each row runs in its own DB transaction; one row failing never rolls back another row\'s writes. Response envelope: `{ "successCount": N, "errorCount": M, "results": [{ "index": 0, "success": true, "transaction": {...} } | { "index": 1, "success": false, "error": "..." }, ...] }` — read `errorCount` first; if non-zero, iterate `results` and only retry the rows where `success: false`. The HTTP status is always `201` when the batch was accepted, even if all rows failed. **Cap**: 100 rows per call (split larger imports into multiple calls). **Recommended batch size**: ~25 rows for large historical imports (e.g. billing-system backfills); larger batches increase timeout risk. **Use cases**: ingest a CSV of bank transactions, replay a missed sync window, backfill historical activity. For a single transaction, prefer `COUNT_create_transaction` — the response shape is simpler.',
     method: 'POST',
     pathTemplate: '/partners/transactions/bulk',
     requiresUserAuth: true,
@@ -127,7 +127,7 @@ const rawTools: Omit<ToolDefinition, 'inputSchema'>[] = [
     name: 'COUNT_update_transaction',
     title: 'Update Transaction',
     description:
-      'Update non-category fields on an EXISTING transaction by external UUID. Body fields: `vendorUuid`, `customerUuid`, `projectUuid`, `tagUuids: string[]` (replaces all tags — `[]` clears them), plus regular safe Transaction columns (`description`, `notes`, `amount`, `postedDate`, `authorizedDate`, etc.). Do not send `categoryAccountUuid` or `categoryAccountId` here; use `COUNT_change_transaction_category` to change/clear the category on an existing transaction so taxes, transfers, fixed assets, and journal side effects run through the accounting workflow. (When CREATING a new transaction, pass `categoryAccountUuid` directly to `COUNT_create_transaction` — no follow-up call is needed.) The response includes `_partnerWarnings: [{ field, reason, message }]` when fields you sent were ignored (`reason: "internal_only"` for fields managed internally — e.g. `linkedTransferTransactionId`, `providerTransactionId`, `billId`; `reason: "unknown_field"` for typos / fields not on the transaction model).',
+      'Update non-category fields on an EXISTING transaction by external UUID. Body fields: `vendorUuid`, `customerUuid`, `projectUuid`, `tagUuids: string[]` (replaces all tags — `[]` clears them), `excluded: boolean` (hide from the ledger without deleting — preserves the audit trail and survives bank-feed re-sync, unlike `COUNT_delete_transaction`; only settable while the transaction is unreviewed, unreconciled, not pending, and not attached to a bill/invoice/transfer/deposit — for many transactions at once use `COUNT_bulk_exclude_transactions`), plus regular safe Transaction columns (`description`, `notes`, `amount`, `postedDate`, `authorizedDate`, etc.). Do not send `categoryAccountUuid` or `categoryAccountId` here; use `COUNT_change_transaction_category` to change/clear the category on an existing transaction so taxes, transfers, fixed assets, and journal side effects run through the accounting workflow. (When CREATING a new transaction, pass `categoryAccountUuid` directly to `COUNT_create_transaction` — no follow-up call is needed.) The response includes `_partnerWarnings: [{ field, reason, message }]` when fields you sent were ignored (`reason: "internal_only"` for fields managed internally — e.g. `linkedTransferTransactionId`, `providerTransactionId`, `billId`; `reason: "unknown_field"` for typos / fields not on the transaction model).',
     method: 'PATCH',
     pathTemplate: '/partners/transactions/{id}',
     requiresUserAuth: true,
@@ -138,7 +138,7 @@ const rawTools: Omit<ToolDefinition, 'inputSchema'>[] = [
     name: 'COUNT_change_transaction_category',
     title: 'Change Transaction Category',
     description:
-      'Change, clear, or transfer-link the category (GL account) on an EXISTING transaction by external UUID. **Use this tool only when modifying the category of a transaction that already exists.** When creating a NEW transaction, pass `categoryAccountUuid` directly to `COUNT_create_transaction` instead — the create endpoint resolves the category, posts the journal entries, and writes tax associations in a single call (no follow-up `change_transaction_category` is needed). Body: `categoryAccountUuid` (the `id`, `accUuid`, or `accountUuid` of the target account from `list_accounts`); pass `null` to uncategorize. Optional body fields: `notes`, `taxes`, `autoCreateMatching`, `autoReview`, `linkedTransferTransactionUuid` (or UUID-shaped `linkedTransferTransactionId` from `list_transactions`), `fixedAssetAssignment`. The category-change workflow ensures taxes, transfers, fixed assets, and journal side effects all stay in sync on existing rows.',
+      'Change, clear, or transfer-link the category (GL account) on an EXISTING transaction by external UUID. **Use this tool only when modifying the category of a transaction that already exists.** When creating a NEW transaction, pass `categoryAccountUuid` directly to `COUNT_create_transaction` instead — the create endpoint resolves the category, posts the journal entries, and writes tax associations in a single call (no follow-up `change_transaction_category` is needed). Body: `categoryAccountUuid` (the `id`, `accUuid`, or `accountUuid` of the target account from `list_accounts`; cannot target a system control account — Accounts Payable, Accounts Receivable, Retained Earnings, Accumulated Depreciation all return 400); pass `null` to uncategorize. Optional body fields: `notes`, `taxes`, `autoCreateMatching`, `autoReview`, `linkedTransferTransactionUuid` (or UUID-shaped `linkedTransferTransactionId` from `list_transactions`), `fixedAssetAssignment`. The category-change workflow ensures taxes, transfers, fixed assets, and journal side effects all stay in sync on existing rows. **400s if the transaction is already linked to a bill, invoice, another transaction, or a deposit** — unassign it first via `COUNT_unassign_bill_transaction`/`COUNT_unassign_invoice_transaction` before recategorizing.',
     method: 'PATCH',
     pathTemplate: '/partners/transactions/{id}/change-category',
     requiresUserAuth: true,
@@ -149,7 +149,7 @@ const rawTools: Omit<ToolDefinition, 'inputSchema'>[] = [
     name: 'COUNT_assign_transaction_to_bills_invoices',
     title: 'Assign Transaction To Bills Or Invoices',
     description:
-      'Apply an existing bank/expense/income transaction as payment against one or more invoices or bills. URL `{id}` is the transaction UUID from `list_transactions`. Body: `{ matchingType: "invoice" | "bill", records: [{ id: <invoice or bill UUID>, paymentAmount: <decimal>, notes?: string }], withCaution?: boolean, parentCategoryAccountUuid?: string }`. For invoices use `matchingType: "invoice"` with an **Income** transaction (bank deposit); invoice refunds use **Expense**. For bills use `matchingType: "bill"` with an **Expense** transaction (vendor payment); vendor memos use **Income**. `paymentAmount` must not exceed the document open balance; partial payments may split the transaction. Optional `parentCategoryAccountUuid` sets the category for any remainder when the payment is less than the transaction amount. Do not set `invoiceId` / `billId` on transaction update — use this endpoint instead.',
+      'Apply an existing bank/expense/income transaction as payment against one or more invoices or bills. URL `{id}` is the transaction UUID from `list_transactions`. Body: `{ matchingType: "invoice" | "bill", records: [{ id: <invoice or bill UUID>, paymentAmount: <decimal>, notes?: string }], withCaution?: boolean, parentCategoryAccountUuid?: string }`. For invoices use `matchingType: "invoice"` with either an **Income** transaction (bank deposit / normal payment) or an **Expense** transaction (invoice refund) — both are accepted. For bills, `matchingType: "bill"` **only accepts an Expense transaction** (vendor payment) — sending an Income transaction against a bill always 400s. **Vendor credit memos do not go through this tool at all** — use `COUNT_apply_vendor_memos_to_bill` instead. `paymentAmount` must not exceed the document open balance; partial payments may split the transaction. Optional `parentCategoryAccountUuid` sets the category for any remainder when the payment is less than the transaction amount. Do not set `invoiceId` / `billId` on transaction update — use this endpoint instead.',
     method: 'POST',
     pathTemplate: '/partners/transactions/{id}/assign-to-bills-invoices',
     requiresUserAuth: true,
@@ -170,7 +170,8 @@ const rawTools: Omit<ToolDefinition, 'inputSchema'>[] = [
   {
     name: 'COUNT_delete_transaction',
     title: 'Delete Transaction',
-    description: 'Delete a transaction by external UUID.',
+    description:
+      'Soft-delete a transaction by external UUID (the row is flagged deleted, not physically removed). Rejected with 400/403 when the transaction is reviewed, reconciled, a split parent/child, a linked transfer, or a deposit transaction — this tool takes no body, so there is no `withCaution` override available here; unwind the linked state first (e.g. unassign/unsplit) rather than expecting this call to force it.',
     method: 'DELETE',
     pathTemplate: '/partners/transactions/{id}',
     requiresUserAuth: true,
@@ -181,7 +182,7 @@ const rawTools: Omit<ToolDefinition, 'inputSchema'>[] = [
     name: 'COUNT_bulk_exclude_transactions',
     title: 'Bulk Exclude Transactions',
     description:
-      'Exclude or un-exclude up to 100 transactions in one call by external UUID (`body.transactionUuids`, `body.excluded: boolean`). Excluding hides a transaction from the ledger without deleting it — preserves the audit trail and survives bank-feed re-sync, unlike `COUNT_delete_transaction`. This is a per-row partial-success operation, same as `COUNT_bulk_change_transaction_category`: an unresolvable UUID, or a transaction that is reviewed/reconciled/pending/attached to a bill/invoice/transfer/deposit, becomes one entry in the response `failures` array instead of failing the whole batch — exclude only unreviewed transactions to avoid failures. Response: `{ updatedTransactions, successCount, failedCount, failures: [{ transactionUuid, reasons: string[] }] }`. To exclude by date range, first call `COUNT_list_transactions` with `startDate`/`endDate` (and `reviewed: false`) to collect UUIDs, then pass them here.',
+      'Exclude or un-exclude transactions in one call, by external UUID list OR by date range (pass one mode, not both). Mode 1: `body.transactionUuids` (up to 100) + `body.excluded: boolean`. Mode 2: `body.startDate` + `body.endDate` (YYYY-MM-DD, inclusive, filters `postedDate` the same way `COUNT_list_transactions` does) + `body.excluded: boolean` — resolves every transaction in that range server-side; rejects with 400 if more than 100 match (narrow the range and call again). Excluding hides a transaction from the ledger without deleting it — preserves the audit trail and survives bank-feed re-sync, unlike `COUNT_delete_transaction`. This is a per-row partial-success operation, same as `COUNT_bulk_change_transaction_category`: an unresolvable UUID, or a transaction that is reviewed/reconciled/pending/attached to a bill/invoice/transfer/deposit, becomes one entry in the response `failures` array instead of failing the whole batch — exclude only unreviewed transactions to avoid failures. Response: `{ updatedTransactions, successCount, failedCount, failures: [{ transactionUuid, reasons: string[] }] }`.',
     method: 'PATCH',
     pathTemplate: '/partners/transactions/exclude-bulk',
     requiresUserAuth: true,
@@ -192,7 +193,7 @@ const rawTools: Omit<ToolDefinition, 'inputSchema'>[] = [
     name: 'COUNT_bulk_change_transaction_category',
     title: 'Bulk Change Transaction Category',
     description:
-      'Categorize (or uncategorize) up to 100 EXISTING transactions in one call. Body: `categoryAccountUuid` (a category account UUID from `list_accounts`, or `null` to uncategorize) and `transactionUuids` (array). This is a per-row partial-success operation, same as `COUNT_bulk_exclude_transactions`: an unresolvable UUID, or a transaction that is reviewed/reconciled/pending/attached to a bill/invoice/transfer/deposit, becomes one entry in the response `failures` array rather than failing the whole batch. Response: `{ updatedTransactions, successCount, failedCount, failures: [{ transactionUuid, reasons: string[] }] }`. For NEW transactions, pass `categoryAccountUuid` directly to `COUNT_create_transaction`/`COUNT_bulk_create_transactions` instead — no follow-up call needed. For a single existing transaction, `COUNT_change_transaction_category` is equivalent and returns the full updated row.',
+      'Categorize (or uncategorize) up to 100 EXISTING transactions in one call. Body: `categoryAccountUuid` (a category account UUID from `list_accounts`, or `null` to uncategorize) and `transactionUuids` (array). This is a per-row partial-success operation, same as `COUNT_bulk_exclude_transactions`: an unresolvable UUID, or a transaction that is reviewed/reconciled/pending/attached to a bill/invoice/transfer/deposit, becomes one entry in the response `failures` array rather than failing the whole batch. Response: `{ updatedTransactions, successCount, failedCount, failures: [{ transactionUuid, reasons: string[] }] }`. `categoryAccountUuid` may target a Liabilities physical/connected account (e.g. a credit card or loan) — the row is coded as a transfer and the linked transfer transaction is created automatically, same as the single-row endpoint. Bank/cash (Assets) physical accounts are still rejected with 400 in bulk — use `COUNT_change_transaction_category` one row at a time for those. For NEW transactions, pass `categoryAccountUuid` directly to `COUNT_create_transaction`/`COUNT_bulk_create_transactions` instead — no follow-up call needed. For a single existing transaction, `COUNT_change_transaction_category` is equivalent and returns the full updated row.',
     method: 'PATCH',
     pathTemplate: '/partners/transactions/change-category-bulk',
     requiresUserAuth: true,
@@ -214,7 +215,7 @@ const rawTools: Omit<ToolDefinition, 'inputSchema'>[] = [
     name: 'COUNT_list_accounts',
     title: 'List Chart Of Accounts',
     description:
-      'List chart of accounts for the authenticated COUNT workspace. When you need a `subTypeId` for a **new** account and no similar account exists yet, prefer `COUNT_list_account_sub_types` instead of guessing from sparse ids. Optional filters (pass under `query`): `type` must be one of `Assets`, `Liabilities`, `Equity`, `Income`, `Expenses` (case-sensitive, plural — singular forms like "Asset" are rejected); `subTypeId` is a positive integer; `search` is a substring matched against account name / number; boolean-string filters `inactive`, `includeBalances`, `includeHidden`, `includeHiddenAccounts`, `is1099Box`, `notAssignedToReporter`, `onlyCategoryAccounts`, `includeDeleteMeta` accept `"true"` / `"false"`. Each row includes `editable` (`false` for system/control/connected accounts). When `includeDeleteMeta=true`, each row also includes `canDelete` and `deleteBlockedReason` (`NOT_EDITABLE`, `HAS_JOURNAL_ENTRIES`, `HAS_SUB_ACCOUNTS`, `HAS_INVOICE_PRODUCTS`, `HAS_PAYROLL_MAPPINGS`) so you can tell whether update/delete will succeed before calling those tools. Existing rows include `subType.id` — you may reuse that integer when creating another account in the same bucket.',
+      'List chart of accounts for the authenticated COUNT workspace. When you need a `subTypeId` for a **new** account and no similar account exists yet, prefer `COUNT_list_account_sub_types` instead of guessing from sparse ids. Optional filters (pass under `query`): `type` must be one of `Assets`, `Liabilities`, `Equity`, `Income`, `Expenses` (case-sensitive, plural — singular forms like "Asset" are rejected); `subTypeId` is a positive integer; `search` is a substring matched against account name / number; boolean-string filters `inactive`, `includeBalances`, `includeHidden`, `includeHiddenAccounts`, `is1099Box`, `notAssignedToReporter`, `onlyCategoryAccounts`, `includeDeleteMeta` accept `"true"` / `"false"`. Each row includes `editable` (`false` for system/control/connected accounts). When `includeDeleteMeta=true`, each row also includes `canDelete` and `deleteBlockedReason` (`NOT_EDITABLE`, `HAS_JOURNAL_ENTRIES`, `HAS_SUB_ACCOUNTS`, `HAS_INVOICE_PRODUCTS`, `HAS_PAYROLL_MAPPINGS`) so you can tell whether update/delete will succeed before calling those tools. When `includeBalances=true`, each top-level account includes `systemBalance` (GL / COUNT journal balance), plus nested `providerBalances` (bank feed) and `reconcileBalances` (reconciliation snapshot) when available; nested `subAccounts` include `systemBalance` only. Existing rows include `subType.id` — you may reuse that integer when creating another account in the same bucket.',
     method: 'GET',
     pathTemplate: '/partners/chart-of-accounts',
     requiresUserAuth: true,
@@ -225,7 +226,7 @@ const rawTools: Omit<ToolDefinition, 'inputSchema'>[] = [
     name: 'COUNT_create_account',
     title: 'Create Account',
     description:
-      'Create a chart-of-accounts entry. **Always resolve `subTypeId` first — never guess or probe ids.** Preferred: `COUNT_list_account_sub_types` (filter `query.type`, pick the matching `name`, use its `id`). Fallback: `COUNT_list_accounts` with `query.type` and reuse `subType.id` from an existing row in that bucket. Required body: `name` (string) and `subTypeId` (integer from list_account_sub_types or list_accounts). Optional body: `accountNumber`, `currency` (defaults to the workspace currency), `description`, `color` (hex), `parentAccountId` (numeric id of an existing parent account — sub-accounts inherit the parent\'s `type` / `currency` / `status` and a sub-account cannot itself have sub-accounts), `institutionId`, `taxes: number[]` (internal numeric tax ids — required for NZ workspaces), `status` ("active" | "inactive"). The high-level `type` (Assets/Liabilities/Equity/Income/Expenses) is derived from `subTypeId` server-side; do not send it. If creation fails, tell the user COUNT could not create the account and include the `requestId` when present — **never** quote stack traces, source file paths, line numbers, or internal database field names in user-visible text.',
+      'Create a chart-of-accounts entry. **Always resolve `subTypeId` first — never guess or probe ids.** Preferred: `COUNT_list_account_sub_types` (filter `query.type`, pick the matching `name`, use its `id`). Fallback: `COUNT_list_accounts` with `query.type` and reuse `subType.id` from an existing row in that bucket. Required body: `name` (string) and `subTypeId` (integer from list_account_sub_types or list_accounts). Optional body: `accountNumber`, `currency` (defaults to the workspace currency), `description`, `color` (hex), `parentAccountUuid` (UUID from list_accounts — sub-accounts inherit the parent\'s `type` / `currency` / `status` and a sub-account cannot itself have sub-accounts), `institutionId`, `taxes: number[]` (internal numeric tax ids — required for NZ workspaces), `status` ("active" | "inactive"). Do not send numeric `parentAccountId`. The high-level `type` (Assets/Liabilities/Equity/Income/Expenses) is derived from `subTypeId` server-side; do not send it. If creation fails, tell the user COUNT could not create the account and include the `requestId` when present — **never** quote stack traces, source file paths, line numbers, or internal database field names in user-visible text.',
     method: 'POST',
     pathTemplate: '/partners/chart-of-accounts',
     requiresUserAuth: true,
@@ -236,7 +237,7 @@ const rawTools: Omit<ToolDefinition, 'inputSchema'>[] = [
     name: 'COUNT_bulk_create_accounts',
     title: 'Bulk Create Accounts',
     description:
-      'Create up to 100 chart-of-accounts entries in a single call. Body: `{ "accounts": [<row>, ...] }` where each `<row>` uses the EXACT same shape as `COUNT_create_account` (required `name` and `subTypeId`; optional `accountNumber`, `currency`, `description`, `color`, `parentAccountId`, `institutionId`, `taxes`, `status`). **Partial-success contract**: each row runs in its own DB transaction; one row failing never rolls back another row\'s writes. Response envelope: `{ "successCount": N, "errorCount": M, "results": [{ "index": 0, "success": true, "account": {...} } | { "index": 1, "success": false, "error": "..." }, ...] }` — read `errorCount` first; if non-zero, iterate `results` and only retry the rows where `success: false`. The HTTP status is always `201` when the batch was accepted, even if all rows failed. **Cap**: 100 rows per call. **Recommended batch size**: ~25 rows for migrations. **Complete the full chart of accounts before importing bills or transactions** — accounts with journal entries cannot be deleted (`deleteBlockedReason: HAS_JOURNAL_ENTRIES`); use `COUNT_update_account` with `status: inactive` instead.',
+      'Create up to 100 chart-of-accounts entries in a single call. Body: `{ "accounts": [<row>, ...] }` where each `<row>` uses the EXACT same shape as `COUNT_create_account` (required `name` and `subTypeId`; optional `accountNumber`, `currency`, `description`, `color`, `parentAccountUuid`, `institutionId`, `taxes`, `status`). **Partial-success contract**: each row runs in its own DB transaction; one row failing never rolls back another row\'s writes. Response envelope: `{ "successCount": N, "errorCount": M, "results": [{ "index": 0, "success": true, "account": {...} } | { "index": 1, "success": false, "error": "..." }, ...] }` — read `errorCount` first; if non-zero, iterate `results` and only retry the rows where `success: false`. The HTTP status is always `201` when the batch was accepted, even if all rows failed. **Cap**: 100 rows per call. **Recommended batch size**: ~25 rows for migrations. **Complete the full chart of accounts before importing bills or transactions** — accounts with journal entries cannot be deleted (`deleteBlockedReason: HAS_JOURNAL_ENTRIES`); use `COUNT_update_account` with `status: inactive` instead.',
     method: 'POST',
     pathTemplate: '/partners/chart-of-accounts/bulk',
     requiresUserAuth: true,
@@ -247,7 +248,7 @@ const rawTools: Omit<ToolDefinition, 'inputSchema'>[] = [
     name: 'COUNT_update_account',
     title: 'Update Account',
     description:
-      'Update a chart-of-accounts entry by external UUID. Pass only the fields you want to change. Editable: `name`, `accountNumber`, `description`, `color`, `status` ("active" | "inactive"), `subTypeId` (must keep the same high-level `type` — switching a Bank account into an Income sub-type is rejected), `parentAccountId` (set to a valid parent id to nest, or pass `isChildAccount: false` to detach), `connectionSyncEnabled` (only meaningful on connected feed accounts). Do not send `type` (derived from `subTypeId`), `teamId`, `connectionId`, or `systemCreated` — they are stripped. System / non-editable accounts (e.g. payroll defaults) accept only a small allowlist of cosmetic fields plus name on physical accounts; expect a 403 if you try to edit a protected field. An empty body returns 400.',
+      'Update a chart-of-accounts entry by external UUID. Physical and category-physical accounts (bank/Plaid-connected accounts, "Owner Contributions & Draws", etc.) often have no `id`/`uuid` field in list/get responses — pass whichever UUID-shaped field you do see (`accUuid` or `accountUuid` also work here). Pass only the fields you want to change. Editable: `name`, `accountNumber`, `description`, `color`, `status` ("active" | "inactive"), `subTypeId` (must keep the same high-level `type` — switching a Bank account into an Income sub-type is rejected), `connectionSyncEnabled` (only meaningful on connected feed accounts). **Re-parenting does not currently work through this tool**: unlike `COUNT_create_account`, there is no UUID-to-id resolution on update, so a `parentAccountUuid`/`parentAccountId` you send is silently ignored — re-parent from the COUNT web app instead. **`taxes` is also silently dropped on update** (only applied at create time via `COUNT_create_account`). Do not send `type` (derived from `subTypeId`), `teamId`, `connectionId`, or `systemCreated` — they are stripped. System / non-editable accounts (e.g. payroll defaults) accept only a small allowlist of cosmetic fields plus name on physical accounts; expect a 403 if you try to edit a protected field. An empty body returns 400.',
     method: 'PATCH',
     pathTemplate: '/partners/chart-of-accounts/{id}',
     requiresUserAuth: true,
@@ -258,7 +259,7 @@ const rawTools: Omit<ToolDefinition, 'inputSchema'>[] = [
     name: 'COUNT_delete_account',
     title: 'Delete Account',
     description:
-      'Delete a chart of accounts entry by external UUID. Partner-created accounts are editable and deletable until they have journal entries, sub-accounts, invoice products, or payroll mappings. If delete fails because the account has journal entries, use `COUNT_update_account` with `status: inactive` instead. Call `COUNT_list_accounts` with `query.includeDeleteMeta: "true"` to read `canDelete` and `deleteBlockedReason` before attempting delete.',
+      'Soft-delete a chart of accounts entry by external UUID (flagged deleted, not physically removed — the row and its name stay reserved). As on `COUNT_update_account`, `accUuid`/`accountUuid` are also accepted for accounts that have no `id`/`uuid` field in list/get responses. Partner-created accounts are editable and deletable until they have journal entries, sub-accounts, invoice products, or payroll mappings. If delete fails because the account has journal entries, use `COUNT_update_account` with `status: inactive` instead. Call `COUNT_list_accounts` with `query.includeDeleteMeta: "true"` to read `canDelete` and `deleteBlockedReason` before attempting delete.',
     method: 'DELETE',
     pathTemplate: '/partners/chart-of-accounts/{id}',
     requiresUserAuth: true,
@@ -268,7 +269,8 @@ const rawTools: Omit<ToolDefinition, 'inputSchema'>[] = [
   {
     name: 'COUNT_list_vendors',
     title: 'List Vendors',
-    description: 'List vendors for the authenticated COUNT workspace.',
+    description:
+      'List vendors (suppliers) — the parties you buy from and pay via `COUNT_create_bill` or register transactions — for the authenticated COUNT workspace. Filter fields are documented on the `query` input schema.',
     method: 'GET',
     pathTemplate: '/partners/vendors',
     requiresUserAuth: true,
@@ -278,7 +280,8 @@ const rawTools: Omit<ToolDefinition, 'inputSchema'>[] = [
   {
     name: 'COUNT_create_vendor',
     title: 'Create Vendor',
-    description: 'Create a vendor.',
+    description:
+      'Create a vendor (supplier) — the party you buy from and pay via `COUNT_create_bill` or register transactions. Required body: `name` or `vendor` (business or person name; at least one is required). Optional body: `email`. **Not a strict create**: this is a find-or-create by normalized name/website/email — if an active vendor with a matching name already exists, the call 400s ("... vendor exists"); if a matching INACTIVE vendor is found instead, it is silently reactivated and its fields overwritten with this payload rather than a new vendor being created. Call `COUNT_list_vendors` first if you need to confirm whether a vendor already exists.',
     method: 'POST',
     pathTemplate: '/partners/vendors',
     requiresUserAuth: true,
@@ -288,7 +291,8 @@ const rawTools: Omit<ToolDefinition, 'inputSchema'>[] = [
   {
     name: 'COUNT_update_vendor',
     title: 'Update Vendor',
-    description: 'Update a vendor by external UUID.',
+    description:
+      'Update a vendor (supplier) by external UUID. Writable fields aren\'t typed on this tool — call `COUNT_describe_endpoint` for the exact field list before sending unfamiliar fields. 400s with "Can not edit a person contractor" if the vendor is linked to a contractor person record — edit the contractor record instead.',
     method: 'PATCH',
     pathTemplate: '/partners/vendors/{id}',
     requiresUserAuth: true,
@@ -298,7 +302,8 @@ const rawTools: Omit<ToolDefinition, 'inputSchema'>[] = [
   {
     name: 'COUNT_delete_vendor',
     title: 'Delete Vendor',
-    description: 'Delete a vendor by external UUID.',
+    description:
+      'Delete a vendor (supplier) by external UUID. 400s if it has any open (approved, unpaid) bill or vendor memo — close those out first. 400s if linked to a contractor person record — delete the contractor instead. On success, the vendor is detached (not blocked) from historical transactions and journal entries — those rows silently lose their vendor reference rather than the delete being rejected.',
     method: 'DELETE',
     pathTemplate: '/partners/vendors/{id}',
     requiresUserAuth: true,
@@ -308,7 +313,8 @@ const rawTools: Omit<ToolDefinition, 'inputSchema'>[] = [
   {
     name: 'COUNT_list_customers',
     title: 'List Customers',
-    description: 'List customers for the authenticated COUNT workspace.',
+    description:
+      'List customers — the parties you invoice and collect payment from — for the authenticated COUNT workspace. Filter fields are documented on the `query` input schema.',
     method: 'GET',
     pathTemplate: '/partners/customers',
     requiresUserAuth: true,
@@ -318,7 +324,8 @@ const rawTools: Omit<ToolDefinition, 'inputSchema'>[] = [
   {
     name: 'COUNT_get_customer',
     title: 'Get Customer',
-    description: 'Get a customer by external UUID.',
+    description:
+      'Get a single customer by external UUID — returns the full customer record (billing/shipping address, contacts, tax settings) set via `COUNT_create_customer`.',
     method: 'GET',
     pathTemplate: '/partners/customers/{id}',
     requiresUserAuth: true,
@@ -339,7 +346,8 @@ const rawTools: Omit<ToolDefinition, 'inputSchema'>[] = [
   {
     name: 'COUNT_update_customer',
     title: 'Update Customer',
-    description: 'Update a customer by external UUID.',
+    description:
+      'Update a customer by external UUID. Despite the HTTP verb being PUT, this behaves like a PATCH — it is a standard partial update, so fields you omit are left unchanged (you do NOT need to resend the full record). `billingAddress`/`shippingAddress` are merged into the existing address row (not replaced wholesale) when included; `contacts` are upserted by id. System-created customers reject changes to `customer` (name) and `billingAddress`. Writable fields aren\'t typed on this tool — call `COUNT_describe_endpoint` for the exact field list.',
     method: 'PUT',
     pathTemplate: '/partners/customers/{id}',
     requiresUserAuth: true,
@@ -381,7 +389,8 @@ const rawTools: Omit<ToolDefinition, 'inputSchema'>[] = [
   {
     name: 'COUNT_list_people',
     title: 'List People',
-    description: 'List people records for the authenticated COUNT workspace.',
+    description:
+      'List people records (employees, staff, contacts) for the authenticated COUNT workspace, excluding soft-deleted people. Only `page`/`limit`/`search` reach the server — the backend also supports `type`, `roles`, `enabled`, `payrollEnabled`, `gustoId`, `createdByMe`, and `isNotExpenseReporter` filters, but this tool has no way to pass them today. For payroll-specific data (pay periods, payroll journal), use the payroll tools instead — this tool only returns the person record itself.',
     method: 'GET',
     pathTemplate: '/partners/people',
     requiresUserAuth: true,
@@ -391,7 +400,8 @@ const rawTools: Omit<ToolDefinition, 'inputSchema'>[] = [
   {
     name: 'COUNT_get_person',
     title: 'Get Person',
-    description: 'Get a people record by external UUID.',
+    description:
+      'Get a single people record (employee, staff, or contact) by external UUID. **Unlike `COUNT_list_people`, this does not exclude soft-deleted people** — a UUID for someone who was removed can still resolve here even though they would never appear in the list.',
     method: 'GET',
     pathTemplate: '/partners/people/{id}',
     requiresUserAuth: true,
@@ -401,7 +411,8 @@ const rawTools: Omit<ToolDefinition, 'inputSchema'>[] = [
   {
     name: 'COUNT_list_products',
     title: 'List Products',
-    description: 'List products and services for the authenticated COUNT workspace.',
+    description:
+      'List products and services (line items usable on invoices/bills) for the authenticated COUNT workspace.',
     method: 'GET',
     pathTemplate: '/partners/products',
     requiresUserAuth: true,
@@ -422,7 +433,7 @@ const rawTools: Omit<ToolDefinition, 'inputSchema'>[] = [
     name: 'COUNT_create_product',
     title: 'Create Product',
     description:
-      'Create a product or service. Use `categoryAccountUuid` and `purchaseCategoryAccountUuid` (from `list_accounts`) for income/purchase category accounts — do not pass UUID-shaped values in `categoryAccountId`/`purchaseCategoryAccountId`. Use `taxUuids` (from `list_taxes`) for taxes.',
+      'Create a product or service. Required body: `name`. Use `categoryAccountUuid` and `purchaseCategoryAccountUuid` (from `list_accounts`) for income/purchase category accounts — do not pass UUID-shaped values in `categoryAccountId`/`purchaseCategoryAccountId`. Use `taxUuids` (from `list_taxes`) for taxes.',
     method: 'POST',
     pathTemplate: '/partners/products',
     requiresUserAuth: true,
@@ -443,7 +454,8 @@ const rawTools: Omit<ToolDefinition, 'inputSchema'>[] = [
   {
     name: 'COUNT_delete_product',
     title: 'Delete Product',
-    description: 'Delete a product or service by external UUID.',
+    description:
+      'Delete a product or service by external UUID. Rejected when the product is used by any recurring invoice template — update or remove it from the template first (`COUNT_update_recurring_invoice_template`). Note: this specific rejection currently surfaces as an HTTP 500, not a 400 — treat it as a normal validation failure (not a transient server error) and do not blindly retry.',
     method: 'DELETE',
     pathTemplate: '/partners/products/{id}',
     requiresUserAuth: true,
@@ -453,7 +465,8 @@ const rawTools: Omit<ToolDefinition, 'inputSchema'>[] = [
   {
     name: 'COUNT_list_tags',
     title: 'List Tags',
-    description: 'List tags for the authenticated COUNT workspace.',
+    description:
+      'List tags — labels used to categorize transactions, time entries, and other records — for the authenticated COUNT workspace.',
     method: 'GET',
     pathTemplate: '/partners/tags',
     requiresUserAuth: true,
@@ -463,7 +476,7 @@ const rawTools: Omit<ToolDefinition, 'inputSchema'>[] = [
   {
     name: 'COUNT_get_tag',
     title: 'Get Tag',
-    description: 'Get a tag by external UUID.',
+    description: 'Get a single tag (label) by external UUID.',
     method: 'GET',
     pathTemplate: '/partners/tags/{id}',
     requiresUserAuth: true,
@@ -473,7 +486,8 @@ const rawTools: Omit<ToolDefinition, 'inputSchema'>[] = [
   {
     name: 'COUNT_create_tag',
     title: 'Create Tag',
-    description: 'Create a tag.',
+    description:
+      'Create a tag (label used to categorize transactions, time entries, and other records). Required body: `name`. **`color` is accepted but not currently persisted — do not rely on it.** **Not a strict create**: if a tag with this exact name already exists for the workspace, this returns the EXISTING tag (still HTTP 201) instead of erroring or creating a duplicate.',
     method: 'POST',
     pathTemplate: '/partners/tags',
     requiresUserAuth: true,
@@ -483,7 +497,8 @@ const rawTools: Omit<ToolDefinition, 'inputSchema'>[] = [
   {
     name: 'COUNT_update_tag',
     title: 'Update Tag',
-    description: 'Update a tag by external UUID.',
+    description:
+      'Update a tag (label) by external UUID. **Only `name` is actually persisted — `color` and any other field are silently ignored**, despite appearing as a generic writable body here.',
     method: 'PATCH',
     pathTemplate: '/partners/tags/{id}',
     requiresUserAuth: true,
@@ -493,7 +508,8 @@ const rawTools: Omit<ToolDefinition, 'inputSchema'>[] = [
   {
     name: 'COUNT_delete_tag',
     title: 'Delete Tag',
-    description: 'Delete a tag by external UUID.',
+    description:
+      'Delete a tag (label) by external UUID. Hard delete with no in-use check — the tag is immediately detached from every transaction it was applied to, with no confirmation or block if it\'s currently in active use.',
     method: 'DELETE',
     pathTemplate: '/partners/tags/{id}',
     requiresUserAuth: true,
@@ -503,7 +519,7 @@ const rawTools: Omit<ToolDefinition, 'inputSchema'>[] = [
   {
     name: 'COUNT_list_tag_groups',
     title: 'List Tag Groups',
-    description: 'List tag groups for the authenticated COUNT workspace.',
+    description: 'List tag groups — named collections of tags — for the authenticated COUNT workspace.',
     method: 'GET',
     pathTemplate: '/partners/tags/groups',
     requiresUserAuth: true,
@@ -513,7 +529,7 @@ const rawTools: Omit<ToolDefinition, 'inputSchema'>[] = [
   {
     name: 'COUNT_get_tag_group',
     title: 'Get Tag Group',
-    description: 'Get a tag group by external UUID.',
+    description: 'Get a single tag group (named collection of tags) by external UUID.',
     method: 'GET',
     pathTemplate: '/partners/tags/groups/{id}',
     requiresUserAuth: true,
@@ -545,7 +561,7 @@ const rawTools: Omit<ToolDefinition, 'inputSchema'>[] = [
   {
     name: 'COUNT_delete_tag_group',
     title: 'Delete Tag Group',
-    description: 'Delete a tag group by external UUID.',
+    description: 'Delete a tag group (named collection of tags) by external UUID.',
     method: 'DELETE',
     pathTemplate: '/partners/tags/groups/{id}',
     requiresUserAuth: true,
@@ -555,7 +571,8 @@ const rawTools: Omit<ToolDefinition, 'inputSchema'>[] = [
   {
     name: 'COUNT_list_invoices',
     title: 'List Invoices',
-    description: 'List invoices for the authenticated COUNT workspace.',
+    description:
+      'List invoices — including credit memos and estimates (see `invoiceType` on each row) — for the authenticated COUNT workspace. Filter fields are documented on the `query` input schema.',
     method: 'GET',
     pathTemplate: '/partners/invoices',
     requiresUserAuth: true,
@@ -565,7 +582,8 @@ const rawTools: Omit<ToolDefinition, 'inputSchema'>[] = [
   {
     name: 'COUNT_get_invoice',
     title: 'Get Invoice',
-    description: 'Get an invoice by external UUID.',
+    description:
+      'Get a single invoice, credit memo, or estimate by external UUID — all three share this endpoint; check `invoiceType` on the response to tell them apart.',
     method: 'GET',
     pathTemplate: '/partners/invoices/{id}',
     requiresUserAuth: true,
@@ -576,7 +594,7 @@ const rawTools: Omit<ToolDefinition, 'inputSchema'>[] = [
     name: 'COUNT_create_invoice',
     title: 'Create Invoice',
     description:
-      'Create an invoice, credit memo, or estimate. Required body: `customerUuid` (from `list_customers`), `date` (YYYY-MM-DD), and `products: [{ productUuid | uuid, quantity, unitPrice, ... }]` (each line resolves a product UUID into the internal product id; `unitPrice` is per-unit in workspace currency). Optional body: `invoiceType` ("invoice" — default | "estimate" | "memo"), `invoiceNumber`, `dueDate` (YYYY-MM-DD), `currency` (defaults to workspace currency), `discount` + `discountDescription`, `notes`, `tagUuids: string[]` (replaces all tags), `appliedToInvoiceUuid` (only for `invoiceType: "memo"` — links the credit memo to the original invoice), `isDraft` (boolean — drafts skip approval / journals), `applyCredit` + `creditMemo: { id, amount }` (apply an existing memo), and recurring-template fields (`recurrencePattern`, `inAdvanceCreationDays`) when creating a recurring schedule via this endpoint. **Do not send numeric ids for `customer`/`products[].id`/`tags`/`appliedToInvoiceId`** — the partner middleware resolves UUIDs into them. Memos cannot be recurring; recurring memos return 400.',
+      'Create an invoice, credit memo, or estimate. Required body: `customerUuid` (from `list_customers`), `date` (YYYY-MM-DD), and `products: [{ productUuid | uuid, quantity, unitPrice, ... }]` (each line resolves a product UUID into the internal product id; `unitPrice` is per-unit in workspace currency). **`dueDate` (YYYY-MM-DD) is effectively required too for `invoiceType: "invoice"` and `"estimate"`** — the schema marks it optional but the server 400s ("must have a due date") whenever it\'s omitted on those two types, regardless of `isDraft`; only credit memos (`invoiceType: "memo"`) are exempt. Other optional body: `invoiceType` ("invoice" — default | "estimate" | "memo"), `invoiceNumber`, `currency` (defaults to workspace currency), `discount` + `discountDescription`, `notes`, `tagUuids: string[]` (replaces all tags), `appliedToInvoiceUuid` (only for `invoiceType: "memo"` — links the credit memo to the original invoice), `isDraft` (boolean — drafts skip approval / journals), `applyCredit` + `creditMemo: { id, amount }` (apply an existing memo), and recurring-template fields (`recurrencePattern`, `inAdvanceCreationDays`) when creating a recurring schedule via this endpoint. **Do not send numeric ids for `customer`/`products[].id`/`tags`/`appliedToInvoiceId`** — the partner middleware resolves UUIDs into them. Memos cannot be recurring; recurring memos return 400.',
     method: 'POST',
     pathTemplate: '/partners/invoices',
     requiresUserAuth: true,
@@ -588,6 +606,7 @@ const rawTools: Omit<ToolDefinition, 'inputSchema'>[] = [
     title: 'Update Invoice',
     description:
       'Update an invoice by external UUID. Pass only the fields you want to change. ' +
+      'To convert an approved estimate to an invoice, set `invoiceType: "invoice"` (no dedicated convert endpoint). ' +
       'Lifecycle/state fields (`paymentStatus`, `isSent`, `approved`, `total`, `isDeleted`, `teamId`) are managed internally and cannot be set here — use the dedicated endpoints (e.g. /approve, /send, /apply-multiple-credit-to-invoice) instead. ' +
       'When the body is empty or contains internal-only or unknown fields, the response is still 200 with the unchanged invoice but includes a `_partnerWarnings: [{ field, reason, message }]` array describing each ignored field — read it before assuming the update succeeded.',
     method: 'PATCH',
@@ -599,7 +618,8 @@ const rawTools: Omit<ToolDefinition, 'inputSchema'>[] = [
   {
     name: 'COUNT_delete_invoice',
     title: 'Delete Invoice',
-    description: 'Delete an invoice by external UUID.',
+    description:
+      'Delete an invoice, credit memo, or estimate by external UUID — this is NOT restricted to drafts; an approved-but-unpaid invoice deletes fine. Rejected (400) only when the document has a nonzero paid/refunded amount, or has existing payment links; a paid/partially-paid invoice must be reversed with a credit memo (`COUNT_apply_multiple_credits_to_single_invoice` / `COUNT_apply_single_credit_to_multiple_invoices`) or by removing its payment links first, not by deleting it directly. This tool takes no body, so there is no `withCaution` override for a closed-book-period block if one applies.',
     method: 'DELETE',
     pathTemplate: '/partners/invoices/{id}',
     requiresUserAuth: true,
@@ -610,7 +630,7 @@ const rawTools: Omit<ToolDefinition, 'inputSchema'>[] = [
     name: 'COUNT_approve_invoice',
     title: 'Approve Invoice',
     description:
-      'Approve a draft invoice by external UUID. Moves the invoice from `draft` → `approved`, posts the underlying journal entries, and makes the invoice eligible for `send`. Body is optional — pass nothing for the standard approval. Errors with 400 if the invoice is already approved, sent, or paid; not valid for `invoiceType: "memo"` drafts (use the regular update + send flow on memos).',
+      'Approve a draft invoice by external UUID, intended to move it from `draft` → `approved` and post the underlying journal entries. **Verify the result**: tracing the update path shows the `approved` flag is only actually persisted when the request also recalculates line items (a `products` array), which an empty-body approve call — the documented "standard" usage — does not send; a bare approve call may leave `approved`/`isDraft` unchanged even though it returns 200. Call `COUNT_get_invoice` afterward and check `approved`/`isDraft` on the response rather than assuming success from the 200 status alone. Not valid for `invoiceType: "memo"` drafts (use the regular update + send flow on memos).',
     method: 'PATCH',
     pathTemplate: '/partners/invoices/{id}/approve',
     requiresUserAuth: true,
@@ -621,7 +641,7 @@ const rawTools: Omit<ToolDefinition, 'inputSchema'>[] = [
     name: 'COUNT_send_invoice',
     title: 'Send Invoice',
     description:
-      'Send (or re-send) an approved invoice to its customer by external UUID. Optional body: `recipients: string[]` (override the customer\'s default email), `subject`, `message`, `attachPdf: boolean` (defaults to true), `cc: string[]`, `bcc: string[]`. The invoice must be approved first via `approve_invoice`; calling `send` on a draft returns 400. After a successful send the invoice transitions to `sent`/`unpaid` and becomes the canonical version the customer sees in the public link.',
+      'Send (or re-send) an approved invoice or estimate to its customer by external UUID. Optional body: `to` (recipient email, comma-separated for multiple — defaults to the customer\'s first contact email when omitted), `subject`, `message`, `sendCopy` (a single email address to also send a copy to). The PDF is always attached; there is no option to omit it. `cc`/`bcc`/`attachPdf`/`recipients` are NOT real fields on this endpoint — sending them has no effect. The invoice must be approved first via `approve_invoice`; calling `send` on a draft returns 400. After a successful send, regular invoices transition to `sent`/`unpaid`; estimates remain `pending`/`accepted`/`expired`. Use `get_invoice_send_history` for delivery, open, click, and public-view engagement.',
     method: 'POST',
     pathTemplate: '/partners/invoices/{id}/send',
     requiresUserAuth: true,
@@ -631,7 +651,8 @@ const rawTools: Omit<ToolDefinition, 'inputSchema'>[] = [
   {
     name: 'COUNT_get_invoice_public_link',
     title: 'Get Invoice Public Link',
-    description: 'Get a public payment/view link for an invoice by external UUID.',
+    description:
+      'Get a public payment/view link (no COUNT login required) for an invoice, credit memo, or estimate by external UUID — the link customers use to view or pay online.',
     method: 'GET',
     pathTemplate: '/partners/invoices/{id}/public-link',
     requiresUserAuth: true,
@@ -641,9 +662,21 @@ const rawTools: Omit<ToolDefinition, 'inputSchema'>[] = [
   {
     name: 'COUNT_get_invoice_audit_log',
     title: 'Get Invoice Audit Log',
-    description: 'Get the audit log for an invoice by external UUID.',
+    description:
+      'Get the change/activity audit log (who did what, when) for an invoice, credit memo, or estimate by external UUID.',
     method: 'GET',
     pathTemplate: '/partners/invoices/{id}/audit-log',
+    requiresUserAuth: true,
+    readOnly: true,
+    destructive: false,
+  },
+  {
+    name: 'COUNT_get_invoice_send_history',
+    title: 'Get Invoice Send History',
+    description:
+      'Get email send and engagement history for an invoice or estimate by external UUID. Returns whether it was sent, when, how many times, recipient emails, MailerSend delivery status, open/click counts, and public link view aggregates. Prefer this over inferring send state from `get_invoice` alone.',
+    method: 'GET',
+    pathTemplate: '/partners/invoices/{id}/send-history',
     requiresUserAuth: true,
     readOnly: true,
     destructive: false,
@@ -660,10 +693,10 @@ const rawTools: Omit<ToolDefinition, 'inputSchema'>[] = [
     destructive: false,
   },
   {
-    name: 'COUNT_apply_multiple_credits_to_invoice',
-    title: 'Apply Multiple Credits To Invoice',
+    name: 'COUNT_apply_multiple_credits_to_single_invoice',
+    title: 'Apply Multiple Credits To A Single Invoice',
     description:
-      'Apply one or more credit memos to a single invoice by external UUID. Body: `{ creditMemos: [{ id: <invoice or memo UUID>, amount: <decimal> }, ...] }`. Each `id` accepts a UUID, a numeric id, or a numeric string — the partner middleware resolves them and asserts each memo belongs to the same workspace. The sum of `amount` values cannot exceed the open balance of the target invoice or the available balance on the memos; the request rolls back atomically if any memo is over-applied.',
+      'Apply one or more credit memos to a SINGLE invoice by external UUID (many credits → one invoice; the mirror-image operation is `COUNT_apply_single_credit_to_multiple_invoices`, one credit → many invoices). Body: `{ creditMemos: [{ id: <invoice or memo UUID>, amount: <decimal> }, ...] }`. Each `id` accepts a UUID, a numeric id, or a numeric string — the partner middleware resolves them and asserts each memo belongs to the same workspace. **Every memo\'s `customerUuid` must match the target invoice\'s `customerUuid`** — cross-customer credit application returns 400. Neither the invoice nor any memo may be a draft (400), and a memo already fully `paid` cannot be reapplied (400). The sum of `amount` values cannot exceed the open balance of the target invoice or the available balance on the memos; the request rolls back atomically if any memo is over-applied.',
     method: 'PATCH',
     pathTemplate: '/partners/invoices/{id}/apply-multiple-credit-to-invoice',
     requiresUserAuth: true,
@@ -671,10 +704,10 @@ const rawTools: Omit<ToolDefinition, 'inputSchema'>[] = [
     destructive: false,
   },
   {
-    name: 'COUNT_apply_credit_to_multiple_invoices',
-    title: 'Apply Credit To Multiple Invoices',
+    name: 'COUNT_apply_single_credit_to_multiple_invoices',
+    title: 'Apply A Single Credit To Multiple Invoices',
     description:
-      'Apply a single credit memo (the URL `id`) across multiple target invoices in one call. Body: `{ invoices: [{ id: <invoice UUID or numeric id>, amount: <decimal> }, ...] }`. The URL `id` is the credit memo to draw from; each entry in `invoices` is a target invoice plus the dollar amount of the memo to apply to it. Total applied amount cannot exceed the memo\'s remaining balance. The partner middleware resolves UUIDs to numeric ids and rejects cross-workspace references with 404.',
+      'Apply a SINGLE credit memo (the URL `id`) across multiple target invoices in one call (one credit → many invoices; the mirror-image operation is `COUNT_apply_multiple_credits_to_single_invoice`, many credits → one invoice). Body: `{ invoices: [{ id: <invoice UUID or numeric id>, amount: <decimal> }, ...] }`. The URL `id` is the credit memo to draw from; each entry in `invoices` is a target invoice plus the dollar amount of the memo to apply to it. **Every target invoice\'s `customerUuid` must match the memo\'s `customerUuid`** — cross-customer credit application returns 400. Neither the memo nor any target invoice may be a draft (400), and an already-`paid` memo cannot be reapplied (400). Total applied amount cannot exceed the memo\'s remaining balance. The partner middleware resolves UUIDs to numeric ids and rejects cross-workspace references with 404.',
     method: 'PATCH',
     pathTemplate: '/partners/invoices/{id}/apply-credit-to-multiple-invoices',
     requiresUserAuth: true,
@@ -693,10 +726,43 @@ const rawTools: Omit<ToolDefinition, 'inputSchema'>[] = [
     destructive: false,
   },
   {
-    name: 'COUNT_remove_invoice_transaction',
-    title: 'Remove Invoice Transaction Payment',
+    name: 'COUNT_unassign_invoice_transaction',
+    title: 'Unassign Invoice Transaction Payment',
     description:
-      'Remove a previously-applied transaction payment from an invoice by external UUID. Body: `{ transactionId: <transaction UUID from list_transactions>, withCaution?: boolean }`. Restores the invoice open balance and unlinks the transaction from Accounts Receivable. Manual payment links only — automated Stripe links may not be removable via this endpoint.',
+      'Unassign (remove) a previously-applied transaction payment from an invoice by external UUID — the invoice-side counterpart to `COUNT_unassign_bill_transaction`. Body: `{ transactionId: <transaction UUID from list_transactions>, withCaution?: boolean }`. Restores the invoice open balance and unlinks the transaction from Accounts Receivable. Manual payment links only — automated Stripe links may not be removable via this endpoint.',
+    method: 'PATCH',
+    pathTemplate: '/partners/invoices/{id}/remove-transaction',
+    requiresUserAuth: true,
+    readOnly: false,
+    destructive: false,
+  },
+  {
+    name: 'COUNT_apply_multiple_credits_to_invoice',
+    title: 'Apply Multiple Credits To A Single Invoice (deprecated name)',
+    description:
+      'Deprecated alias of `COUNT_apply_multiple_credits_to_single_invoice` — use that name instead. Kept only so callers using the pre-rename tool name keep working.',
+    method: 'PATCH',
+    pathTemplate: '/partners/invoices/{id}/apply-multiple-credit-to-invoice',
+    requiresUserAuth: true,
+    readOnly: false,
+    destructive: false,
+  },
+  {
+    name: 'COUNT_apply_credit_to_multiple_invoices',
+    title: 'Apply A Single Credit To Multiple Invoices (deprecated name)',
+    description:
+      'Deprecated alias of `COUNT_apply_single_credit_to_multiple_invoices` — use that name instead. Kept only so callers using the pre-rename tool name keep working.',
+    method: 'PATCH',
+    pathTemplate: '/partners/invoices/{id}/apply-credit-to-multiple-invoices',
+    requiresUserAuth: true,
+    readOnly: false,
+    destructive: false,
+  },
+  {
+    name: 'COUNT_remove_invoice_transaction',
+    title: 'Unassign Invoice Transaction Payment (deprecated name)',
+    description:
+      'Deprecated alias of `COUNT_unassign_invoice_transaction` — use that name instead. Kept only so callers using the pre-rename tool name keep working.',
     method: 'PATCH',
     pathTemplate: '/partners/invoices/{id}/remove-transaction',
     requiresUserAuth: true,
@@ -707,7 +773,7 @@ const rawTools: Omit<ToolDefinition, 'inputSchema'>[] = [
     name: 'COUNT_list_recurring_invoice_templates',
     title: 'List Recurring Invoice Templates',
     description:
-      'List recurring invoice templates for the authenticated COUNT workspace. Defaults to active (non-draft) templates only; pass isDraft=true to retrieve templates still seeded from a draft invoice, or isDraft=all for both.',
+      'List recurring invoice templates (subscriptions / recurring billing schedules) for the authenticated COUNT workspace. **Always filters to `isDraft: false`** — a freshly-created template (which defaults to `isDraft: true`, see `COUNT_create_recurring_invoice_template`) will NOT appear here even after calling `COUNT_resume_recurring_invoice_template` (resume only sets `nextInvoiceDate`, it does not un-draft the template). Use `COUNT_get_recurring_invoice_template` by UUID to confirm a template exists regardless of draft state, and set `isDraft: false` via `COUNT_update_recurring_invoice_template` to make it active/visible here.',
     method: 'GET',
     pathTemplate: '/partners/recurring-invoice-templates',
     requiresUserAuth: true,
@@ -717,7 +783,7 @@ const rawTools: Omit<ToolDefinition, 'inputSchema'>[] = [
   {
     name: 'COUNT_get_recurring_invoice_template',
     title: 'Get Recurring Invoice Template',
-    description: 'Get a recurring invoice template by external UUID.',
+    description: 'Get a single recurring invoice template (subscription / recurring billing schedule) by external UUID.',
     method: 'GET',
     pathTemplate: '/partners/recurring-invoice-templates/{id}',
     requiresUserAuth: true,
@@ -728,7 +794,7 @@ const rawTools: Omit<ToolDefinition, 'inputSchema'>[] = [
     name: 'COUNT_create_recurring_invoice_template',
     title: 'Create Recurring Invoice Template',
     description:
-      'Create a recurring invoice template. Same body shape as `create_invoice` (`customerUuid`, `products`, etc.) PLUS a required `recurrencePattern` string cadence (daily, weekly, biweekly, monthly, quarterly, or yearly). Optional `inAdvanceCreationDays` controls how many days before each scheduled date the next invoice instance is generated. `invoiceType` defaults to "invoice"; "memo" is rejected (credit memos cannot recur). `isDraft` defaults to true so the template is paused until you explicitly resume it via `resume_recurring_invoice_template`.',
+      'Create a recurring invoice template. Same body shape as `create_invoice` (`customerUuid`, `products`, etc.) PLUS a required `recurrencePattern` string cadence (daily, weekly, biweekly, monthly, quarterly, or yearly). Optional `inAdvanceCreationDays` controls how many days before each scheduled date the next invoice instance is generated. `invoiceType` defaults to "invoice"; "memo" is rejected (credit memos cannot recur). **`isDraft` defaults to true, and `COUNT_resume_recurring_invoice_template` does NOT clear it** (resume only sets `nextInvoiceDate`) — a template left at the default will never appear in `COUNT_list_recurring_invoice_templates` and will never fire from the generation cron. To activate a new template, explicitly set `isDraft: false` via `COUNT_update_recurring_invoice_template` after creating it.',
     method: 'POST',
     pathTemplate: '/partners/recurring-invoice-templates',
     requiresUserAuth: true,
@@ -738,7 +804,8 @@ const rawTools: Omit<ToolDefinition, 'inputSchema'>[] = [
   {
     name: 'COUNT_update_recurring_invoice_template',
     title: 'Update Recurring Invoice Template',
-    description: 'Update a recurring invoice template by external UUID.',
+    description:
+      'Update a recurring invoice template (subscription / recurring billing schedule) by external UUID — same conceptual fields as `COUNT_create_recurring_invoice_template` (customer, products, `recurrencePattern`, `isDraft`, etc.). Writable fields aren\'t typed on this tool — call `COUNT_describe_endpoint` for the exact field list. **Do not omit `nextInvoiceDate` when it is not the field you\'re changing** — the server nulls it out (silently pausing the schedule) whenever it is absent from the body, regardless of what else you send; re-send the template\'s current `nextInvoiceDate` (from `COUNT_get_recurring_invoice_template`) alongside any other field you update.',
     method: 'PATCH',
     pathTemplate: '/partners/recurring-invoice-templates/{id}',
     requiresUserAuth: true,
@@ -748,7 +815,7 @@ const rawTools: Omit<ToolDefinition, 'inputSchema'>[] = [
   {
     name: 'COUNT_delete_recurring_invoice_template',
     title: 'Delete Recurring Invoice Template',
-    description: 'Delete a recurring invoice template by external UUID.',
+    description: 'Delete a recurring invoice template (subscription / recurring billing schedule) by external UUID.',
     method: 'DELETE',
     pathTemplate: '/partners/recurring-invoice-templates/{id}',
     requiresUserAuth: true,
@@ -758,7 +825,8 @@ const rawTools: Omit<ToolDefinition, 'inputSchema'>[] = [
   {
     name: 'COUNT_pause_recurring_invoice_template',
     title: 'Pause Recurring Invoice Template',
-    description: 'Pause a recurring invoice template by external UUID.',
+    description:
+      'Pause a recurring invoice template (subscription / recurring billing schedule) by external UUID — stops future invoice generation until resumed via `COUNT_resume_recurring_invoice_template`.',
     method: 'POST',
     pathTemplate: '/partners/recurring-invoice-templates/{id}/pause',
     requiresUserAuth: true,
@@ -768,7 +836,8 @@ const rawTools: Omit<ToolDefinition, 'inputSchema'>[] = [
   {
     name: 'COUNT_resume_recurring_invoice_template',
     title: 'Resume Recurring Invoice Template',
-    description: 'Resume a recurring invoice template by external UUID.',
+    description:
+      'Resume a paused recurring invoice template (subscription / recurring billing schedule) by external UUID — restarts future invoice generation. Required body: `nextInvoiceDate` (YYYY-MM-DD) — the partner API 400s without it; there is no bare "just resume" call.',
     method: 'POST',
     pathTemplate: '/partners/recurring-invoice-templates/{id}/resume',
     requiresUserAuth: true,
@@ -823,7 +892,7 @@ const rawTools: Omit<ToolDefinition, 'inputSchema'>[] = [
     name: 'COUNT_delete_bill',
     title: 'Delete Bill',
     description:
-      'Delete a bill by external UUID. Soft-delete on draft bills; bills that have any payments applied (`paidAmount > 0`) cannot be deleted and return 400 — unapply payments first via the standard payment endpoints.',
+      'Delete a bill by external UUID. Soft-delete on draft bills; bills that have any payments applied (`paidAmount > 0`) cannot be deleted and return 400 — unapply payments first via the standard payment endpoints. Also blocked if the bill is linked to a registered fixed asset.',
     method: 'DELETE',
     pathTemplate: '/partners/bills/{id}',
     requiresUserAuth: true,
@@ -834,7 +903,7 @@ const rawTools: Omit<ToolDefinition, 'inputSchema'>[] = [
     name: 'COUNT_approve_bill',
     title: 'Approve Bill',
     description:
-      'Approve a draft bill by external UUID. Posts the underlying journal entries (debit each line\'s expense account, credit Accounts Payable) and makes the bill eligible for payment. Body is optional. Errors with 400 if the bill is already approved or has no line items.',
+      'Approve a draft bill by external UUID. Posts the underlying journal entries (debit each line\'s expense account, credit Accounts Payable) and makes the bill eligible for payment. Body is optional. Errors with 400 if the bill is already approved or has no line items. **There is a full approver-workflow gate beyond that**: if the bill has assigned approvers, a non-owner/admin caller who isn\'t one of them gets 403; any non-owner/admin caller gets 400 unless the bill\'s `approvalStatus` is already `submitted`; and the bill total may be rejected against the caller\'s configured approval dollar limit. Whether the MCP/partner identity is treated as owner/admin (bypassing all of this) depends on the connected account\'s role.',
     method: 'POST',
     pathTemplate: '/partners/bills/{id}/approve',
     requiresUserAuth: true,
@@ -856,7 +925,7 @@ const rawTools: Omit<ToolDefinition, 'inputSchema'>[] = [
     name: 'COUNT_unassign_bill_transaction',
     title: 'Unassign Bill Transaction Payment',
     description:
-      'Remove a previously-applied transaction payment from a bill by external UUID. Body: `{ transactionId: <transaction UUID from list_transactions>, withCaution?: boolean }`. Restores the bill open balance and clears the transaction\'s bill link.',
+      'Unassign (remove) a previously-applied transaction payment from a bill by external UUID — the bill-side counterpart to `COUNT_unassign_invoice_transaction`. Body: `{ transactionId: <transaction UUID from list_transactions>, withCaution?: boolean }`. Restores the bill open balance and clears the transaction\'s bill link. **`withCaution: true` is required, not cosmetic** — unassigning a reconciled transaction 400s ("Can not remove reconciled transactions from bills") unless you pass it.',
     method: 'POST',
     pathTemplate: '/partners/bills/{id}/unassign-transaction',
     requiresUserAuth: true,
@@ -877,7 +946,7 @@ const rawTools: Omit<ToolDefinition, 'inputSchema'>[] = [
     name: 'COUNT_create_journal_entry',
     title: 'Create Journal Entry',
     description:
-      'Create a manual journal entry. Body: required `descriptionEntry` (memo), `date` (YYYY-MM-DD), and `lines` (array). Each line needs `accountUuid` (the `id`, `accUuid`, or `accountUuid` from `list_accounts`) plus exactly one of `amountDebit` or `amountCredit` (decimal numbers as strings or numbers — never both on the same line, never neither). Optional per-line: `descriptionLine`. Optional top-level: `refNumber`, `withCaution: true` to skip book-closeness checks (use sparingly). The server validates each account exists in this workspace before posting; manual entries can fail if any line\'s posting date falls within a reconciled period for that account.',
+      'Create a manual journal entry. Body: required `descriptionEntry` (memo), `date` (YYYY-MM-DD), and `lines` (array). Each line needs `accountUuid` (the `id`, `accUuid`, or `accountUuid` from `list_accounts`) plus exactly one of `amountDebit` or `amountCredit` (decimal numbers as strings or numbers — never both on the same line, never neither). Optional per-line: `descriptionLine`. Optional top-level: `refNumber`, `withCaution: true` to skip book-closeness checks (use sparingly). The server validates each account exists in this workspace before posting; manual entries can fail if any line\'s posting date falls within a reconciled period for that account. **Unbalanced postings are intentionally allowed** (debits do not have to equal credits) — this supports period-close accruals, payroll clearing, and imports; do not assume a create call will reject an out-of-balance entry.',
     method: 'POST',
     pathTemplate: '/partners/journal-entries',
     requiresUserAuth: true,
@@ -888,7 +957,7 @@ const rawTools: Omit<ToolDefinition, 'inputSchema'>[] = [
     name: 'COUNT_bulk_create_journal_entries',
     title: 'Bulk Create Journal Entries',
     description:
-      'Create up to 100 manual journal entry postings in a single call. Body: `{ "journalEntries": [<posting>, ...] }` where each `<posting>` uses the EXACT same shape as `COUNT_create_journal_entry` (required `descriptionEntry`, `date`, `lines`; each line needs `accountUuid` + exactly one of `amountDebit` / `amountCredit`; optional per-line `descriptionLine`; optional top-level `refNumber`, `withCaution`). **Partial-success contract**: each posting runs in its own DB transaction; one bad posting never rolls back another posting\'s writes. Response envelope: `{ "successCount": N, "errorCount": M, "results": [{ "index": 0, "success": true, "journalEntry": [...lines] } | { "index": 1, "success": false, "error": "..." }, ...] }` — read `errorCount` first; if non-zero, iterate `results` and only retry the postings where `success: false`. The HTTP status is always `201` when the batch was accepted, even if all postings failed. **Cap**: 100 postings per call (split larger imports into multiple calls). **Recommended batch size**: ~25 postings for large historical imports; larger batches increase timeout risk. **Performance note**: account UUIDs are resolved in a SINGLE batched lookup across the whole batch, so a 100-posting × 10-line request issues one account query — bulk is strictly cheaper than calling `COUNT_create_journal_entry` 100 times. **Use cases**: replay manual postings from another GL, backfill accruals, ingest a CSV of journal entries. For a single posting, prefer `COUNT_create_journal_entry` — the response shape is simpler.',
+      'Create up to 100 manual journal entry postings in a single call. Body: `{ "journalEntries": [<posting>, ...] }` where each `<posting>` uses the EXACT same shape as `COUNT_create_journal_entry` (required `descriptionEntry`, `date`, `lines`; each line needs `accountUuid` + exactly one of `amountDebit` / `amountCredit`; optional per-line `descriptionLine`; optional top-level `refNumber`, `withCaution`). Unbalanced postings are intentionally allowed, same as the single-posting tool. **Partial-success contract**: each posting runs in its own DB transaction; one bad posting never rolls back another posting\'s writes. Response envelope: `{ "successCount": N, "errorCount": M, "results": [{ "index": 0, "success": true, "journalEntry": [...lines] } | { "index": 1, "success": false, "error": "..." }, ...] }` — read `errorCount` first; if non-zero, iterate `results` and only retry the postings where `success: false`. The HTTP status is always `201` when the batch was accepted, even if all postings failed. **Cap**: 100 postings per call (split larger imports into multiple calls). **Recommended batch size**: ~25 postings for large historical imports; larger batches increase timeout risk. **Performance note**: account UUIDs are resolved in a SINGLE batched lookup across the whole batch, so a 100-posting × 10-line request issues one account query — bulk is strictly cheaper than calling `COUNT_create_journal_entry` 100 times. **Use cases**: replay manual postings from another GL, backfill accruals, ingest a CSV of journal entries. For a single posting, prefer `COUNT_create_journal_entry` — the response shape is simpler.',
     method: 'POST',
     pathTemplate: '/partners/journal-entries/bulk',
     requiresUserAuth: true,
@@ -899,7 +968,7 @@ const rawTools: Omit<ToolDefinition, 'inputSchema'>[] = [
     name: 'COUNT_update_journal_entry',
     title: 'Update Journal Entry',
     description:
-      'Update a manually-created journal entry by external UUID. PATCH accepts partial bodies — send only the fields you want to change (`descriptionEntry`, `date`, `refNumber`, and/or the full replacement `lines` array). When `lines` is included, each line takes `accountUuid` and exactly one of `amountDebit`/`amountCredit`. Only manually-created entries (and Square integration entries) can be updated; system-generated journal entries from invoices, bills, payroll, etc. are read-only and return 400.',
+      'Update a manually-created journal entry by external UUID. The schema accepts a partial body, but **in practice always include the full `lines` array** — omitting it can throw a server error instead of leaving the existing lines untouched, despite `descriptionEntry`/`date`/`refNumber` being safely independent. When `lines` is included, each line takes `accountUuid` and exactly one of `amountDebit`/`amountCredit` (the full array replaces all existing lines — fetch the current entry via `COUNT_list_journal_entries` first if you only mean to change one line). Only manually-created entries (and Square integration entries) can be updated; system-generated journal entries from invoices, bills, payroll, etc. are read-only and return 400, as does any entry already linked to a transaction, bill, or invoice.',
     method: 'PATCH',
     pathTemplate: '/partners/journal-entries/{id}',
     requiresUserAuth: true,
@@ -909,7 +978,8 @@ const rawTools: Omit<ToolDefinition, 'inputSchema'>[] = [
   {
     name: 'COUNT_delete_journal_entry',
     title: 'Delete Journal Entry',
-    description: 'Delete a journal entry by external UUID.',
+    description:
+      'Delete a manually-created journal entry by external UUID. Only manually-created entries (and Square integration entries) can be deleted; system-generated journal entries from invoices, bills, payroll, etc. are protected and return 400, as does any entry already linked to a transaction, bill, or invoice.',
     method: 'DELETE',
     pathTemplate: '/partners/journal-entries/{id}',
     requiresUserAuth: true,
@@ -920,7 +990,7 @@ const rawTools: Omit<ToolDefinition, 'inputSchema'>[] = [
     name: 'COUNT_list_tasks',
     title: 'List Tasks',
     description:
-      'List tasks for the authenticated workspace. `query` filters that accept comma-separated tokens where each token is EITHER an external UUID OR a workspace-scoped numeric id (partner middleware resolves both): `statusId` (task statuses), `assigneeId` / `assignerId` / `createdById` (workspace user references), `projects` (project filter), `commentId` (single token only — passing multiple returns 400). Pass-through filters: `page`, `limit`, `orderBy`, `orderDirection`, `search` (ILIKE on task name), `customId`, `visibility` (`"firm-team"` | `"team-only"` | `"firm-only"` — defaults to `["firm-team","team-only"]` when omitted), `priority`, `overduesOnly`, `deadlineDate` / `createdAt` / `updatedAt` (date windows), `status` (string `task.status` column). The legacy filters `clients`, `openTaskOnly`, and `isForClosing` are always stripped server-side. Numeric internal foreign keys are removed from response rows.',
+      'List tasks for the authenticated workspace. `query` filters that accept comma-separated tokens where each token is EITHER an external UUID OR a workspace-scoped numeric id (partner middleware resolves both): `statusId` (task statuses), `assigneeId` / `assignerId` / `createdById` (workspace user references), `projects` (project filter), `commentId` (single token only — passing multiple returns 400). Pass-through filters: `page`, `limit`, `orderBy`, `orderDirection`, `search` (ILIKE on task name), `customId`, `priority`, `overduesOnly`, `deadlineDate` / `createdAt` / `updatedAt` (date windows), `status` (string `task.status` column). **`visibility` cannot actually be widened to include `firm-only` tasks from this tool** — a workspace-scoped request always has its `visibility` forced to `["firm-team","team-only"]` server-side regardless of what you pass, and `firm-only` is additionally blocked at the service layer with a 404. To see firm-only tasks (e.g. system-generated INTERNAL_TASK rows), use `COUNT_firm_wide_list_tasks` instead — that tool applies no visibility filter by default. The legacy filters `clients`, `openTaskOnly`, and `isForClosing` are always stripped server-side. Numeric internal foreign keys are removed from response rows.',
     method: 'GET',
     pathTemplate: '/partners/tasks',
     requiresUserAuth: true,
@@ -931,7 +1001,7 @@ const rawTools: Omit<ToolDefinition, 'inputSchema'>[] = [
     name: 'COUNT_get_task',
     title: 'Get Task',
     description:
-      'Get a single task by external UUID. Default visibility is `["firm-team","team-only"]`; tasks created with `firm-only` visibility (notably system-generated INTERNAL_TASK rows) return 404 unless you explicitly pass `visibility=firm-only` under `query`.',
+      'Get a single task by external UUID. Visibility is forced to `["firm-team","team-only"]` server-side — tasks created with `firm-only` visibility (notably system-generated INTERNAL_TASK rows) always 404 here, and passing `visibility=firm-only` does NOT override this (it is a no-op / additionally blocked). Use `COUNT_firm_wide_get_task` to reach firm-only tasks.',
     method: 'GET',
     pathTemplate: '/partners/tasks/{id}',
     requiresUserAuth: true,
@@ -963,7 +1033,8 @@ const rawTools: Omit<ToolDefinition, 'inputSchema'>[] = [
   {
     name: 'COUNT_delete_task',
     title: 'Delete Task',
-    description: 'Delete a task by external UUID.',
+    description:
+      'Soft-delete a task by external UUID (see `COUNT_list_tasks` / `COUNT_get_task` to find it). The task itself can be recovered by clearing `isDeleted`, but its attachments, tags, and any linked recurring-task schedule are permanently and irreversibly destroyed as part of this call — those do not come back even if the task is later undeleted.',
     method: 'DELETE',
     pathTemplate: '/partners/tasks/{id}',
     requiresUserAuth: true,
@@ -1006,7 +1077,7 @@ const rawTools: Omit<ToolDefinition, 'inputSchema'>[] = [
     name: 'COUNT_list_project_tasks',
     title: 'List Project Tasks',
     description:
-      'List the tasks attached to a project by external UUID. `query` filters: `page` (default 1), `limit` (default 20), `search` (ILIKE on task name). Returns the same partner-sanitized task envelope as `list_tasks`.',
+      'List the tasks attached to a project by external UUID. `query` filters: `page` (default 1), `limit` (default 20), `search` (ILIKE on task name). Returns the same partner-sanitized task envelope as `list_tasks`, but **unlike `list_tasks` this tool applies NO visibility or soft-delete filtering** — firm-only/internal tasks and soft-deleted tasks can both appear here even though `list_tasks` would exclude them.',
     method: 'GET',
     pathTemplate: '/partners/projects/{id}/tasks',
     requiresUserAuth: true,
@@ -1028,7 +1099,7 @@ const rawTools: Omit<ToolDefinition, 'inputSchema'>[] = [
     name: 'COUNT_update_project',
     title: 'Update Project',
     description:
-      'Update a project by external UUID. Pass only the fields you want to change. `customerUuid` accepts a UUID (set the customer), `null`/`""` (clear the customer), or omission (leave unchanged). `statusUuid` accepts a UUID (set the status) or omission (leave unchanged). The numeric `customerId`, `statusId`, and `teamId` fields are stripped server-side. If you pass `customId` matching the existing value it may be discarded silently.',
+      'Update a project by external UUID. Pass only the fields you want to change. `customerUuid` accepts a UUID (set the customer), `null`/`""` (clear the customer), or omission (leave unchanged). `statusUuid` accepts a UUID (set the status) or omission (leave unchanged). The numeric `customerId`, `statusId`, and `teamId` fields are stripped server-side. `customId` is silently discarded not just on an exact match but whenever the new value is a substring of the current one, and if the new value collides with another project\'s prefix the server silently rewrites it to a different suffixed value than what you sent — always re-fetch via `COUNT_get_project` after setting `customId` to confirm what was actually stored.',
     method: 'PATCH',
     pathTemplate: '/partners/projects/{id}',
     requiresUserAuth: true,
@@ -1038,7 +1109,8 @@ const rawTools: Omit<ToolDefinition, 'inputSchema'>[] = [
   {
     name: 'COUNT_delete_project',
     title: 'Delete Project',
-    description: 'Delete a project by external UUID (soft delete).',
+    description:
+      'Delete a project by external UUID (soft delete). If anyone is actively clocked in against this project, deleting it force-clocks them out and materializes their accrued time into real time entries as a side effect — this happens asynchronously, so do not assume it is instantaneous.',
     method: 'DELETE',
     pathTemplate: '/partners/projects/{id}',
     requiresUserAuth: true,
@@ -1081,7 +1153,7 @@ const rawTools: Omit<ToolDefinition, 'inputSchema'>[] = [
     name: 'COUNT_update_time_entry',
     title: 'Update Time Entry',
     description:
-      'Update a time entry by external UUID. Pass only the fields you want to change. `peopleUuid` cannot be cleared on update (passing `null`/`""` returns 400). `projectUuid` / `customerUuid` / `productServiceUuid` each accept a UUID (set) or `null` (clear). Time entries that belong to a processed pay period are read-only and return 400.',
+      'Update a time entry by external UUID. Pass only the fields you want to change. `peopleUuid` cannot be cleared on update (passing `null`/`""` returns 400). `projectUuid` / `customerUuid` / `productServiceUuid` each accept a UUID (set) or `null` (clear). Time entries that belong to a PROCESSED pay period are read-only and return 400. **If the entry belongs to an in-progress (not yet processed) pay period, any edit silently detaches it from that pay period** — the entry temporarily drops out of the pay period\'s totals until an async job re-links it; do not edit time entries mid-payroll-cycle unless you expect this.',
     method: 'PATCH',
     pathTemplate: '/partners/time-entries/{id}',
     requiresUserAuth: true,
@@ -1126,7 +1198,7 @@ const rawTools: Omit<ToolDefinition, 'inputSchema'>[] = [
     name: 'COUNT_create_expense_receipt',
     title: 'Create Expense Receipt',
     description:
-      'Create an expense receipt (pending receipt). MCP forwards JSON only; to attach a receipt image call the partner HTTP API directly as multipart/form-data with field `receipt`. Partner bodies use UUID fields such as accountUuid, categoryAccountUuid, optional expenseReportTypeUuid, vendorUuid, projectUuid, tagUuids, taxUuids — see COUNT Partner API docs. API responses omit receiptUrl by design.',
+      'Create an expense receipt (pending receipt). MCP forwards JSON only; to attach a receipt image call the partner HTTP API directly as multipart/form-data with field `receipt`. Partner bodies use UUID fields such as accountUuid, categoryAccountUuid, optional expenseReportTypeUuid, vendorUuid, projectUuid, tagUuids, taxUuids — see COUNT Partner API docs. API responses omit receiptUrl by design. **This tool has no typed schema — every field below is unvalidated at the MCP layer**: `amount` is required (400 "Amount is required" if missing); `expenseReportTypeId`/`categoryAccountId` are conditionally required depending on whether the caller is a `people`-type user or a team user (unless split rows are supplied instead); `file` is required specifically for `people`-type callers. Call `COUNT_describe_endpoint` or `COUNT_validate_payload` before an unfamiliar create — this is the least-validated tool in the whole workspace-scoped surface.',
     method: 'POST',
     pathTemplate: '/partners/expense-receipts',
     requiresUserAuth: true,
@@ -1147,7 +1219,8 @@ const rawTools: Omit<ToolDefinition, 'inputSchema'>[] = [
   {
     name: 'COUNT_delete_expense_receipt',
     title: 'Delete Expense Receipt',
-    description: 'Delete an unmatched expense receipt by external UUID.',
+    description:
+      'Delete an unmatched expense receipt by external UUID. Returns HTTP 409 with `error: "receipt_matched"` (not a generic 400) if the receipt is currently matched to a transaction — unmatch it first via `COUNT_unmatch_expense_receipt`.',
     method: 'DELETE',
     pathTemplate: '/partners/expense-receipts/{id}',
     requiresUserAuth: true,
@@ -1158,7 +1231,7 @@ const rawTools: Omit<ToolDefinition, 'inputSchema'>[] = [
     name: 'COUNT_match_expense_receipt_manually',
     title: 'Match Expense Receipt Manually',
     description:
-      'Match an expense receipt to an expense transaction. Body uses transactionUuid (COUNT transaction external UUID).',
+      'Match an expense receipt to an expense transaction. Body uses transactionUuid (COUNT transaction external UUID). The target transaction must have `type: "Expense"` — anything else 404s as "Transaction not found" rather than a clearer error. 400s if the transaction is already matched to another receipt. If the receipt has split rows, the transaction must also be split with exactly matching per-line amounts.',
     method: 'POST',
     pathTemplate: '/partners/expense-receipts/{id}/match-manually',
     requiresUserAuth: true,
@@ -1168,7 +1241,8 @@ const rawTools: Omit<ToolDefinition, 'inputSchema'>[] = [
   {
     name: 'COUNT_unmatch_expense_receipt',
     title: 'Unmatch Expense Receipt',
-    description: 'Unmatch an expense receipt from its linked transaction.',
+    description:
+      'Unmatch an expense receipt from its linked transaction by external UUID — the receipt returns to the pending/unmatched list (see `COUNT_list_unmatched_expense_receipts`).',
     method: 'DELETE',
     pathTemplate: '/partners/expense-receipts/{id}/unmatch',
     requiresUserAuth: true,
@@ -1179,7 +1253,7 @@ const rawTools: Omit<ToolDefinition, 'inputSchema'>[] = [
     name: 'COUNT_generate_trial_balance',
     title: 'Generate Trial Balance',
     description:
-      'Generate a trial balance for the authenticated workspace. Put filters under `query`: `endDate` (required, YYYY-MM-DD — the as-of date), `startDate` (optional, defaults to fiscal-year start), `currency` (defaults to workspace currency), `transactionStatus` ("all" | "reviewed" | "unreviewed" | "reconciled" | "unreconciled"), `accounts` or `accountUuids` (comma-separated account UUIDs from `list_accounts` — do NOT pass internal numeric ids), `tags` or `tagUuids` (comma-separated tag UUIDs from `list_tags`), `noTags: "true"` (only entries with no tags), `accountType` (one of "Assets", "Liabilities", "Equity", "Income", "Expenses"). This MCP tool is read-only; no `body` is accepted.',
+      'Generate a trial balance for the authenticated workspace. Put filters under `query`: `endDate` (required, YYYY-MM-DD — the as-of date), `startDate` (optional, defaults to fiscal-year start), `currency` (defaults to workspace currency), `transactionStatus` ("all" | "reviewed" | "unreviewed" | "reconciled" | "unreconciled"), `accounts` or `accountUuids` (comma-separated account UUIDs from `list_accounts` — do NOT pass internal numeric ids), `tags` or `tagUuids` (comma-separated tag UUIDs from `list_tags`), `noTags: "true"` (only entries with no tags), `accountType` (one of "Assets", "Liabilities", "Equity", "Income", "Expenses"), `reportType` ("accrual" | "cash" — defaults to "accrual"; overrides the workspace default basis for this call only). This MCP tool is read-only; no `body` is accepted.',
     method: 'POST',
     pathTemplate: '/partners/reports/trial-balance',
     requiresUserAuth: true,
@@ -1190,7 +1264,7 @@ const rawTools: Omit<ToolDefinition, 'inputSchema'>[] = [
     name: 'COUNT_generate_profit_and_loss',
     title: 'Generate Profit And Loss',
     description:
-      'Generate a P&L (income statement) for the authenticated workspace. Put filters under `query`: required `startDate` and `endDate` (YYYY-MM-DD); optional `currency`, `transactionStatus` ("all" | "reviewed" | "unreviewed" | "reconciled" | "unreconciled"), `categoryAccount`, `categoryAccountUuid`, or `categoryAccountUuids` (comma-separated account UUIDs from `list_accounts` — use this to filter to one or more income/expense categories such as "Freight & Courier"; do NOT pass internal numeric ids), `tags` or `tagUuids`, `customers` or `customerUuids`, `vendors` or `vendorUuids`, `projects` or `projectUuids`, `products` or `productUuids`, `isPnLByTag: true` (column-per-tag breakdown), `includeNoTag: true`, `reportYear` ("financial" | "calendar"). This MCP tool is read-only; no `body` is accepted. **Sign convention**: revenue rows are returned as positive amounts and expense rows as negative; net profit is the algebraic sum.',
+      'Generate a P&L (income statement) for the authenticated workspace. Put filters under `query`: required `startDate` and `endDate` (YYYY-MM-DD); optional `currency`, `transactionStatus` ("all" | "reviewed" | "unreviewed" | "reconciled" | "unreconciled"), `categoryAccount`, `categoryAccountUuid`, or `categoryAccountUuids` (comma-separated account UUIDs from `list_accounts` — use this to filter to one or more income/expense categories such as "Freight & Courier"; do NOT pass internal numeric ids), `tags` or `tagUuids`, `customers` or `customerUuids`, `vendors` or `vendorUuids`, `projects` or `projectUuids`, `products` or `productUuids`, `isPnLByTag: true` (column-per-tag breakdown), `includeNoTag: true`, `reportYear` ("financial" | "calendar"), `reportType` ("accrual" | "cash" — defaults to "accrual"; overrides the workspace default basis for this call only). This MCP tool is read-only; no `body` is accepted. **Sign convention**: Income, Cost of Goods Sold, and Operating Expense totals are all returned as non-negative amounts (unlike `get_workspace_stats.profitability`, which explicitly normalizes with `Math.abs`, this report never emits a negative expense figure) — `netProfit = (Income − CostOfGoodsSold) − OperatingExpense`, a subtraction, not a signed sum.',
     method: 'POST',
     pathTemplate: '/partners/reports/pnl',
     requiresUserAuth: true,
@@ -1201,9 +1275,64 @@ const rawTools: Omit<ToolDefinition, 'inputSchema'>[] = [
     name: 'COUNT_generate_balance_sheet',
     title: 'Generate Balance Sheet',
     description:
-      'Generate a balance sheet for the authenticated workspace. Put filters under `query`: required `endDate` (YYYY-MM-DD — the as-of date); optional `startDate` (used as the prior-period comparison anchor), `currency`, `transactionStatus`, `accounts` or `accountUuids` (comma-separated account UUIDs from `list_accounts` — do NOT pass internal numeric ids), `tags` or `tagUuids`. This MCP tool is read-only; no `body` is accepted. Returns Assets / Liabilities / Equity sections with subtotals; the report fails to balance only when there are unposted manual entries — those are surfaced in the response payload.',
+      'Generate a balance sheet for the authenticated workspace. Put filters under `query`: required `endDate` (YYYY-MM-DD — the as-of date); optional `startDate` (used as the prior-period comparison anchor), `currency`, `transactionStatus`, `accounts` or `accountUuids` (comma-separated account UUIDs from `list_accounts` — do NOT pass internal numeric ids), `tags` or `tagUuids`, `reportType` ("accrual" | "cash" — defaults to "accrual"; overrides the workspace default basis for this call only). This MCP tool is read-only; no `body` is accepted. Returns Assets / Liabilities / Equity sections with subtotals.',
     method: 'POST',
     pathTemplate: '/partners/reports/balance-sheet',
+    requiresUserAuth: true,
+    readOnly: true,
+    destructive: false,
+  },
+  {
+    name: 'COUNT_generate_aged_receivables_report',
+    title: 'Generate Aged Receivables Report',
+    description:
+      'Generate an AR aging report for the authenticated workspace, computed off the Accounts Receivable control account. Returns BOTH detail and summary in one call: `rows` is the detail view (one row per open invoice/credit memo with age, bucket, and amount due), `customers` is the summary view (one row per customer with totals across the same aging buckets — the QBO "AR Aging Summary" equivalent), plus `totals` (workspace-wide bucket totals) and `reconciliation` (cross-check against the control account GL balance). Put filters under `query`: `asOfDate` or `endDate` (YYYY-MM-DD, defaults to today), `currency` (defaults to workspace currency), `agingBasis` (`dueDate` default | `postedDate` | `documentDate`, deprecated alias for postedDate), `tagUuids` (comma-separated tag UUIDs from `list_tags`). Buckets: `notYetOverdue`, `lessThanOrEqaulTo30`, `between31And60`, `between61And90`, `moreThan90` (also mirrored as calendar-month buckets under `months`/`monthTotals`). This MCP tool is read-only; no `body` is accepted.',
+    method: 'POST',
+    pathTemplate: '/partners/reports/aged-receivables',
+    requiresUserAuth: true,
+    readOnly: true,
+    destructive: false,
+  },
+  {
+    name: 'COUNT_generate_aged_payables_report',
+    title: 'Generate Aged Payables Report',
+    description:
+      'Generate an AP aging report for the authenticated workspace, computed off the Accounts Payable control account — the payables mirror of `COUNT_generate_aged_receivables_report`. Returns BOTH detail and summary in one call: `rows` is the detail view (one row per open bill/vendor memo with age, bucket, and amount due), `vendors` is the summary view (one row per vendor with totals across the same aging buckets — the QBO "AP Aging Summary" equivalent), plus `totals` and `reconciliation` against the control account GL balance. Query filters are identical to `COUNT_generate_aged_receivables_report`: `asOfDate`/`endDate`, `currency`, `agingBasis`, `tagUuids`. This MCP tool is read-only; no `body` is accepted.',
+    method: 'POST',
+    pathTemplate: '/partners/reports/aged-payables',
+    requiresUserAuth: true,
+    readOnly: true,
+    destructive: false,
+  },
+  {
+    name: 'COUNT_generate_sales_by_product_service_report',
+    title: 'Generate Sales By Product/Service Report',
+    description:
+      'Generate a sales-by-product/service summary for the authenticated workspace — total sales and quantity sold per product/service line item, over a date range. Put filters under `query`: `startDate`/`endDate` (YYYY-MM-DD), `currency` (defaults to workspace currency), `transactionStatus` ("all" | "reviewed" | "unreviewed" | "reconciled" | "unreconciled"), `productUuids` (comma-separated product/service UUIDs), `reportType` ("accrual" | "cash" — defaults to "accrual"). Returns `{ productsSales: [{ id, name, totalSales, totalQuantity }], totals: { totalSales, totalQuantity } }`. This MCP tool is read-only; no `body` is accepted.',
+    method: 'POST',
+    pathTemplate: '/partners/reports/sales-by-product-service',
+    requiresUserAuth: true,
+    readOnly: true,
+    destructive: false,
+  },
+  {
+    name: 'COUNT_generate_sales_by_customer_report',
+    title: 'Generate Sales By Customer Report',
+    description:
+      'Generate a sales-by-customer summary for the authenticated workspace — total sales and quantity sold per customer, over a date range (the QBO "Sales by Customer Summary" equivalent). This is a sales-only aggregation of invoice line items, distinct from `COUNT_generate_customer_activity_report` which nets every journal entry (payments, tax, manual journals, expenses) per customer. Put filters under `query`: `startDate`/`endDate` (YYYY-MM-DD), `currency` (defaults to workspace currency), `transactionStatus` ("all" | "reviewed" | "unreviewed" | "reconciled" | "unreconciled"), `customerUuids` (comma-separated customer UUIDs), `reportType` ("accrual" | "cash" — defaults to "accrual"). Returns `{ customersSales: [{ id, name, totalSales, totalQuantity }], totals: { totalSales, totalQuantity } }`. This MCP tool is read-only; no `body` is accepted.',
+    method: 'POST',
+    pathTemplate: '/partners/reports/sales-by-customer',
+    requiresUserAuth: true,
+    readOnly: true,
+    destructive: false,
+  },
+  {
+    name: 'COUNT_generate_customer_activity_report',
+    title: 'Generate Customer Activity Report',
+    description:
+      'Generate a per-customer accounting activity report for the authenticated workspace — NOT a sales-only summary: it sums every journal entry linked to each customer (invoices, payments, tax, manual journals, customer-linked expenses), so `total`/`balanceChange` are net accounting activity, not sales revenue. For each customer with activity, returns `total`, `openingBalance`, `endingBalance`, `balanceChange`, debit/credit totals, and the full list of underlying journal `entries` with a running balance. Put filters under `query`: `startDate`/`endDate` (YYYY-MM-DD), `currency` (defaults to workspace currency), `transactionStatus` ("all" | "reviewed" | "unreviewed" | "reconciled" | "unreconciled"), `customerUuids` (comma-separated customer UUIDs to restrict to specific customers), `projectUuids`, `reportType` ("accrual" | "cash" — defaults to "accrual"). Returns `{ categorized: [{ customer, total, openingBalance, endingBalance, balanceChange, debitTotal, creditTotal, entries }], filters }`. This MCP tool is read-only; no `body` is accepted.',
+    method: 'POST',
+    pathTemplate: '/partners/reports/customer-report',
     requiresUserAuth: true,
     readOnly: true,
     destructive: false,
@@ -1214,7 +1343,7 @@ const rawTools: Omit<ToolDefinition, 'inputSchema'>[] = [
     name: 'COUNT_list_budgets',
     title: 'List Budgets',
     description:
-      'List P&L budgets for the authenticated workspace. Optional `query.status`: `draft`, `published`, or `archived`. Each budget returns its external UUID as `id`, metadata (name, startPeriod, cadence, actualPeriods, budgetPeriods, currencyCode, status, isOverall), and version summaries (versionNumber, label, isPublished).',
+      'List every P&L budget in the workspace (metadata + version summaries, NOT period dollar amounts) — use this to find a budget\'s UUID. For the workspace\'s one special "Overall Budget" without knowing its UUID, use `COUNT_get_overall_budget`; for one budget\'s actual period-by-period dollar amounts, use `COUNT_get_budget_grid`. Optional `query.status`: `draft`, `published`, or `archived`. Each budget returns its external UUID as `id`, metadata (name, startPeriod, cadence, actualPeriods, budgetPeriods, currencyCode, status, isOverall), and version summaries (versionNumber, label, isPublished).',
     method: 'GET',
     pathTemplate: '/partners/budgets',
     requiresUserAuth: true,
@@ -1225,7 +1354,7 @@ const rawTools: Omit<ToolDefinition, 'inputSchema'>[] = [
     name: 'COUNT_get_overall_budget',
     title: 'Get Overall Budget',
     description:
-      'Get the workspace Overall Budget (if configured). Returns the same budget object shape as `list_budgets` rows, or null when no overall budget exists.',
+      'Get the workspace\'s single Overall Budget (if one is configured) without needing its UUID — a shortcut over `COUNT_get_budget` for the one budget flagged `isOverall`. Returns the same budget object shape as `COUNT_list_budgets` rows (metadata + version summaries, NOT period dollar amounts — use `COUNT_get_budget_grid` for those), or null when no overall budget exists.',
     method: 'GET',
     pathTemplate: '/partners/budgets/overall',
     requiresUserAuth: true,
@@ -1246,7 +1375,8 @@ const rawTools: Omit<ToolDefinition, 'inputSchema'>[] = [
   {
     name: 'COUNT_get_budget',
     title: 'Get Budget',
-    description: 'Get a single budget by external UUID, including version summaries.',
+    description:
+      'Get ONE budget\'s metadata and version summaries by external UUID — the single-budget equivalent of `COUNT_list_budgets`. Does NOT return period-by-period dollar amounts; use `COUNT_get_budget_grid` for the actual numbers, or `COUNT_list_budget_versions` for just the version history.',
     method: 'GET',
     pathTemplate: '/partners/budgets/{id}',
     requiresUserAuth: true,
@@ -1257,7 +1387,7 @@ const rawTools: Omit<ToolDefinition, 'inputSchema'>[] = [
     name: 'COUNT_update_budget',
     title: 'Update Budget',
     description:
-      'Update draft budget metadata by external UUID. Pass only fields to change: `name`, `startPeriod`, `cadence`, `actualPeriods`, `budgetPeriods`, `isOverall`. Rejected when the budget is published or locked.',
+      'Update draft budget METADATA (not cell dollar amounts — use `COUNT_update_budget_cells` or `COUNT_bulk_update_budget_cells` for those) by external UUID. Pass only fields to change: `name`, `startPeriod`, `cadence`, `actualPeriods`, `budgetPeriods`, `isOverall`. Rejected when the budget is published or locked.',
     method: 'PATCH',
     pathTemplate: '/partners/budgets/{id}',
     requiresUserAuth: true,
@@ -1268,7 +1398,7 @@ const rawTools: Omit<ToolDefinition, 'inputSchema'>[] = [
     name: 'COUNT_get_budget_grid',
     title: 'Get Budget Grid',
     description:
-      'Export a budget grid for Excel round-trips. Returns `columns` (actual + budget period labels) and `rows` with `accountUuid`, `accountName`, `accountPath`, and per-period `values`. Optional `query.versionNumber` (defaults to latest version), `query.reportType` (`accrual` | `cash`), and `query.includeActuals` (`false` skips journal-entry actuals for faster budget-only export). Use `list_accounts` / `resolve_references` to map account names before re-importing edited rows.',
+      'Get the actual period-by-period DOLLAR AMOUNTS for one budget version, laid out for Excel round-trips — this is the only budget-read tool that returns real numbers (`COUNT_list_budgets`/`COUNT_get_budget` return metadata only; `COUNT_list_budget_versions` returns just version labels). Returns `columns` (actual + budget period labels) and `rows` with `accountUuid`, `accountName`, `accountPath`, and per-period `values`. Optional `query.versionNumber` (defaults to latest version), `query.reportType` (`accrual` | `cash`), and `query.includeActuals` (`false` skips journal-entry actuals for faster budget-only export). Use `list_accounts` / `resolve_references` to map account names before re-importing edited rows.',
     method: 'GET',
     pathTemplate: '/partners/budgets/{id}/grid',
     requiresUserAuth: true,
@@ -1279,7 +1409,7 @@ const rawTools: Omit<ToolDefinition, 'inputSchema'>[] = [
     name: 'COUNT_list_budget_versions',
     title: 'List Budget Versions',
     description:
-      'List version summaries for a budget: `versionNumber`, `label`, `isPublished`, `createdAt`. Use `versionNumber` on cell update tools.',
+      'List just the VERSION HISTORY for one budget by external UUID — `versionNumber`, `label`, `isPublished`, `createdAt`. No dollar amounts here; use `COUNT_get_budget_grid` for the actual numbers. Use the returned `versionNumber` on cell update tools.',
     method: 'GET',
     pathTemplate: '/partners/budgets/{id}/versions',
     requiresUserAuth: true,
@@ -1312,7 +1442,7 @@ const rawTools: Omit<ToolDefinition, 'inputSchema'>[] = [
     name: 'COUNT_create_budget_version',
     title: 'Create Budget Version',
     description:
-      'Create a new draft budget version (copies lines and cell values from the previous version). Optional body: `label`. Returns the new version with an incremented `versionNumber`.',
+      'Create a new draft VERSION of an EXISTING budget by external UUID (copies lines and cell values from the previous version) — use this for a "what-if" revision of the same budget. To copy an entire budget into a brand-new, separately-named budget instead, use `COUNT_duplicate_budget`. Optional body: `label`. Returns the new version with an incremented `versionNumber`.',
     method: 'POST',
     pathTemplate: '/partners/budgets/{id}/versions',
     requiresUserAuth: true,
@@ -1341,10 +1471,21 @@ const rawTools: Omit<ToolDefinition, 'inputSchema'>[] = [
     destructive: true,
   },
   {
+    name: 'COUNT_delete_budget',
+    title: 'Delete Budget',
+    description:
+      'Permanently delete a draft budget by external UUID, along with its versions, lines, and cells. Only draft budgets can be deleted — archive published or already-archived budgets instead. Cannot delete the Overall Budget. Unlike archive, this is not reversible; use it to remove a budget that was created incorrectly (e.g. wrong currency).',
+    method: 'DELETE',
+    pathTemplate: '/partners/budgets/{id}',
+    requiresUserAuth: true,
+    readOnly: false,
+    destructive: true,
+  },
+  {
     name: 'COUNT_duplicate_budget',
     title: 'Duplicate Budget',
     description:
-      'Duplicate a budget into a new draft. Required body: `newName`. Optional: `carryValues` (copy cell amounts), `isOverall`, `versionNumber` (source version; defaults to latest).',
+      'Copy an existing budget into a brand-new, separately-named draft budget by external UUID — use this to start a new budget from an existing one. To add a new revision WITHIN the same budget instead, use `COUNT_create_budget_version`. Required body: `newName`. Optional: `carryValues` (copy cell amounts), `isOverall`, `versionNumber` (source version; defaults to latest).',
     method: 'POST',
     pathTemplate: '/partners/budgets/{id}/duplicate',
     requiresUserAuth: true,
@@ -1428,6 +1569,71 @@ const rawTools: Omit<ToolDefinition, 'inputSchema'>[] = [
     readOnly: false,
     destructive: false,
   },
+  {
+    name: 'COUNT_list_connections',
+    title: 'List Bank Connections',
+    description:
+      'List every bank-feed connection (Plaid, Akahu, etc.) for the workspace, with their linked accounts. Use this to find the `id` (connection UUID) to pass to `COUNT_get_connection`, `COUNT_revoke_connection`, or `COUNT_create_reconnect_link`.',
+    method: 'GET',
+    pathTemplate: '/partners/connections',
+    requiresUserAuth: true,
+    readOnly: true,
+    destructive: false,
+  },
+  {
+    name: 'COUNT_get_connection',
+    title: 'Get Bank Connection',
+    description: 'Get a single bank-feed connection by external UUID, including its linked accounts and sync state.',
+    method: 'GET',
+    pathTemplate: '/partners/connections/{id}',
+    requiresUserAuth: true,
+    readOnly: true,
+    destructive: false,
+  },
+  {
+    name: 'COUNT_revoke_connection',
+    title: 'Revoke Bank Connection',
+    description:
+      'Revoke a bank-feed connection\'s provider access token by external UUID, stopping it from syncing new transactions. Historical accounts, transactions, and journal entries are left untouched — this does not delete any data. Use this when disconnecting an account (e.g. migrating an entity\'s banking to a new bank) rather than deleting the connection\'s history.',
+    method: 'PATCH',
+    pathTemplate: '/partners/connections/{id}/revoke',
+    requiresUserAuth: true,
+    readOnly: false,
+    destructive: false,
+  },
+  {
+    name: 'COUNT_create_connect_link',
+    title: 'Create Bank Connect Link',
+    description:
+      'Mint a Plaid Hosted Link URL for connecting a NEW bank account. Connecting a bank fundamentally requires a human to select their institution and log in through Plaid\'s hosted UI — there is no way to complete this step via API alone. Returns `{ linkToken, hostedLinkUrl }`; hand `hostedLinkUrl` to the human to open in a browser. The link expires after a few hours; call this again if it expires before they complete it. **The connection is NOT created just by the human finishing the browser flow** — call `COUNT_complete_connect_link` with this same `linkToken` afterward (poll it if needed) to actually create the connection.',
+    method: 'POST',
+    pathTemplate: '/partners/connections/connect-link',
+    requiresUserAuth: true,
+    readOnly: false,
+    destructive: false,
+  },
+  {
+    name: 'COUNT_complete_connect_link',
+    title: 'Complete Bank Connect Link',
+    description:
+      'Checks whether the human has finished the Hosted Link session from `COUNT_create_connect_link` and, if so, creates the connection. Body: `linkToken` (the same value `COUNT_create_connect_link` returned). Response `status`: `pending` (not finished yet — wait and call again), `exited` (the human closed Link without connecting; `exitError` has the reason), or `completed` (the connection now exists — call `COUNT_list_connections` for details). Safe to call repeatedly/poll while waiting; calling it again after it already returned `completed` still returns `completed`.',
+    method: 'POST',
+    pathTemplate: '/partners/connections/connect-link/complete',
+    requiresUserAuth: true,
+    readOnly: false,
+    destructive: false,
+  },
+  {
+    name: 'COUNT_create_reconnect_link',
+    title: 'Create Bank Reconnect Link',
+    description:
+      'Mint a Plaid Hosted Link URL, in Plaid "update mode", to re-authenticate an existing (e.g. errored/expired) connection by external UUID — same human-in-the-browser requirement as `COUNT_create_connect_link`, but re-links the SAME connection instead of creating a duplicate. Plaid-connected accounts only (400 for other providers like Akahu). Returns `{ linkToken, hostedLinkUrl }`; hand `hostedLinkUrl` to the human to open.',
+    method: 'POST',
+    pathTemplate: '/partners/connections/{id}/reconnect-link',
+    requiresUserAuth: true,
+    readOnly: false,
+    destructive: false,
+  },
 ];
 
 const tools: ToolDefinition[] = rawTools.map((_tool) => ({
@@ -1445,4 +1651,3 @@ export function getToolDefinition(params: GetToolDefinitionParams): ToolDefiniti
   const { toolName } = params;
   return toolDefinitions.find((_tool) => _tool.name === toolName);
 }
-

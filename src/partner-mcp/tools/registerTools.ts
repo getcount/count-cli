@@ -160,6 +160,7 @@ export async function executeCountPartnerTool(params: ExecuteToolParams): Promis
         customerEmail: typeof input.customerEmail === 'string' ? input.customerEmail : undefined,
         accountName: typeof input.accountName === 'string' ? input.accountName : undefined,
         accountType: typeof input.accountType === 'string' ? input.accountType : undefined,
+        productName: typeof input.productName === 'string' ? input.productName : undefined,
         projectName: typeof input.projectName === 'string' ? input.projectName : undefined,
         tagName: typeof input.tagName === 'string' ? input.tagName : undefined,
       });
@@ -167,7 +168,7 @@ export async function executeCountPartnerTool(params: ExecuteToolParams): Promis
         return successResult({
           result: {
             resolutions: [],
-            hint: 'Pass at least one name field (vendorName, customerName, accountName, etc.) to resolve.',
+            hint: 'Pass at least one name field (vendorName, customerName, productName, accountName, etc.) to resolve.',
           },
         });
       }

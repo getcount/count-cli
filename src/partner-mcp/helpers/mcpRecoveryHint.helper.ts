@@ -181,7 +181,8 @@ const RECOVERY_HINT_RULES: RecoveryHintRule[] = [
         (typeof params.message === 'string' &&
           params.message.includes('Pass workspace_id when the connection has access to multiple workspaces'))),
     build: () => ({
-      summary: 'Multiple workspaces are authorized — pass workspace_id on every read/write partner tool.',
+      summary:
+        'Multiple workspaces are authorized. If the user did not name one, ask which workspace they mean — do not call this once per workspace and merge the results unless the user explicitly asked to compare or combine workspaces.',
       knowledgeTopic: 'multiple_workspaces',
       suggestedNextTools: ['COUNT_list_workspaces', 'COUNT_knowledge'],
     }),
@@ -254,6 +255,98 @@ const RECOVERY_HINT_RULES: RecoveryHintRule[] = [
       knowledgeTopic: 'partner_warnings',
       describeTool: params.toolName,
       suggestedNextTools: ['COUNT_describe_endpoint', 'COUNT_knowledge'],
+    }),
+  },
+  {
+    matches: (params) =>
+      params.statusCode === 400 &&
+      (params.toolName === 'COUNT_apply_multiple_credits_to_single_invoice' ||
+        params.toolName === 'COUNT_apply_single_credit_to_multiple_invoices'),
+    build: (params) => ({
+      summary:
+        'Credit memo application rejected — the memo and invoice must share the same customer, neither may be a draft, and an already-applied memo cannot be reapplied.',
+      knowledgeTopic: 'credit_memo_application_rules',
+      playbook: 'apply_credit_memo_to_invoice',
+      describeTool: params.toolName,
+      suggestedNextTools: ['COUNT_knowledge', 'COUNT_playbooks', 'COUNT_get_invoice'],
+    }),
+  },
+  {
+    matches: (params) =>
+      typeof params.message === 'string' && params.message.includes('nextInvoiceDate is required to resume'),
+    build: () => ({
+      summary: 'COUNT_resume_recurring_invoice_template requires nextInvoiceDate in the body — it is never optional.',
+      knowledgeTopic: 'recurring_invoice_template_draft_trap',
+      playbook: 'activate_recurring_invoice_template',
+      describeTool: 'COUNT_resume_recurring_invoice_template',
+      suggestedNextTools: ['COUNT_knowledge', 'COUNT_playbooks'],
+    }),
+  },
+  {
+    matches: (params) =>
+      typeof params.message === 'string' && params.message.toLowerCase().includes('system control account'),
+    build: (params) => ({
+      summary:
+        'Accounts Payable, Accounts Receivable, Retained Earnings, and Accumulated Depreciation can never be used as a direct transaction category.',
+      knowledgeTopic: 'transaction_category_and_lifecycle_constraints',
+      describeTool: params.toolName,
+      suggestedNextTools: ['COUNT_knowledge', 'COUNT_list_accounts'],
+    }),
+  },
+  {
+    matches: (params) =>
+      typeof params.message === 'string' &&
+      (params.message.includes('linked to a bill') ||
+        params.message.includes('linked to an invoice') ||
+        params.message.includes('no alterations can be made')),
+    build: (params) => ({
+      summary:
+        'This transaction is already linked to a bill/invoice/transfer/deposit — unassign it first via COUNT_unassign_bill_transaction or COUNT_unassign_invoice_transaction before recategorizing, splitting, or deleting it.',
+      knowledgeTopic: 'transaction_category_and_lifecycle_constraints',
+      describeTool: params.toolName,
+      suggestedNextTools: ['COUNT_knowledge', 'COUNT_unassign_bill_transaction', 'COUNT_unassign_invoice_transaction'],
+    }),
+  },
+  {
+    matches: (params) => params.statusCode === 409 && params.errorCode === 'receipt_matched',
+    build: () => ({
+      summary: 'This expense receipt is currently matched to a transaction — unmatch it first.',
+      knowledgeTopic: 'expense_receipt_validation_gaps',
+      describeTool: 'COUNT_unmatch_expense_receipt',
+      suggestedNextTools: ['COUNT_unmatch_expense_receipt', 'COUNT_knowledge'],
+    }),
+  },
+  {
+    matches: (params) =>
+      params.errorCode === 'payroll_edit_would_make_net_negative' ||
+      (typeof params.message === 'string' && params.message.toLowerCase().includes('net negative')),
+    build: () => ({
+      summary:
+        'This payroll edit would drive the employee\'s net pay negative and was rejected. Adjust the amounts rather than retrying the same values.',
+      knowledgeTopic: 'payroll_update_pay_period_constraints',
+      describeTool: 'COUNT_update_pay_period',
+      suggestedNextTools: ['COUNT_knowledge', 'COUNT_get_pay_period_by_id'],
+    }),
+  },
+  {
+    matches: (params) =>
+      typeof params.message === 'string' &&
+      (params.message.includes('vendor exists') || params.message.includes('person contractor')),
+    build: (params) => ({
+      summary:
+        'Vendor create/update/delete rejected — either an active vendor with this name already exists (call list_vendors first), or this vendor is linked to a contractor person record and must be edited/deleted from there instead.',
+      knowledgeTopic: 'vendor_find_or_create_and_delete_semantics',
+      describeTool: params.toolName,
+      suggestedNextTools: ['COUNT_knowledge', 'COUNT_list_vendors'],
+    }),
+  },
+  {
+    matches: (params) =>
+      typeof params.message === 'string' && params.message.includes('linked to a recurring invoice'),
+    build: () => ({
+      summary: 'This product is used by a recurring invoice template — update or remove it from the template before deleting the product.',
+      describeTool: 'COUNT_update_recurring_invoice_template',
+      suggestedNextTools: ['COUNT_list_recurring_invoice_templates', 'COUNT_update_recurring_invoice_template'],
     }),
   },
   {

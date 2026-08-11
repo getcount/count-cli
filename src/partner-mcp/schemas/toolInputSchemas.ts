@@ -4,20 +4,22 @@ import {
   applyMultipleCreditsToInvoiceBodySchema,
   applyVendorMemosToBillBodySchema,
   assignTransactionToBillsInvoicesBodySchema,
-  bulkChangeTransactionCategoryBodySchema,
   bulkCreateCustomersBodySchema,
   bulkCreateAccountsBodySchema,
   bulkCreateJournalEntriesBodySchema,
   bulkCreateTransactionsBodySchema,
   bulkUpdateCustomersBodySchema,
   changeTransactionCategoryBodySchema,
-  completeReconciliationBodySchema,
-  createReconciliationBodySchema,
+  bulkChangeTransactionCategoryBodySchema,
   createAccountBodySchema,
   createBillBodySchema,
   createBudgetBodySchema,
   createBudgetVersionBodySchema,
   createCustomerBodySchema,
+  completeConnectLinkBodySchema,
+  setOpeningBalanceBodySchema,
+  createReconciliationBodySchema,
+  completeReconciliationBodySchema,
   createInvoiceBodySchema,
   createRecurringInvoiceTemplateBodySchema,
   createJournalEntryBodySchema,
@@ -32,16 +34,16 @@ import {
   createVendorBodySchema,
   duplicateBudgetBodySchema,
   emptyOptionalBodySchema,
+  excludeTransactionsBulkBodySchema,
   invoiceAttachmentsBodySchema,
   matchExpenseReceiptBodySchema,
   passthroughBodySchema,
   publishBudgetBodySchema,
   removeInvoiceCreditBodySchema,
   removeInvoiceTransactionBodySchema,
+  resumeRecurringInvoiceTemplateBodySchema,
   sendInvoiceBodySchema,
-  setOpeningBalanceBodySchema,
   splitTransactionBodySchema,
-  excludeTransactionsBulkBodySchema,
   unassignBillTransactionBodySchema,
   updateAccountBodySchema,
   updateBillBodySchema,
@@ -58,7 +60,10 @@ import {
   buildQueryToolInputSchema,
 } from './builders.js';
 import {
+  agedPayablesReportQuerySchema,
+  agedReceivablesReportQuerySchema,
   balanceSheetReportQuerySchema,
+  customerActivityReportQuerySchema,
   emptyQuerySchema,
   getBudgetGridQuerySchema,
   getTaskQuerySchema,
@@ -70,12 +75,13 @@ import {
   listInvoicesQuerySchema,
   listProjectTasksQuerySchema,
   listProjectsQuerySchema,
-  listRecurringInvoiceTemplatesQuerySchema,
   listTasksQuerySchema,
   listTimeEntriesQuerySchema,
   listTransactionsQuerySchema,
   paginationSearchQuerySchema,
   profitAndLossReportQuerySchema,
+  salesByCustomerReportQuerySchema,
+  salesByProductServiceReportQuerySchema,
   trialBalanceReportQuerySchema,
   workspaceStatsQuerySchema,
 } from './queries.js';
@@ -190,23 +196,34 @@ const TOOL_INPUT_SCHEMAS: Record<string, z.ZodType<Record<string, unknown>>> = {
   COUNT_send_invoice: buildIdBodyToolInputSchema({ bodyObjectSchema: sendInvoiceBodySchema, optionalBody: true }),
   COUNT_get_invoice_public_link: genericIdSchema,
   COUNT_get_invoice_audit_log: genericIdSchema,
+  COUNT_get_invoice_send_history: genericIdSchema,
   COUNT_add_invoice_attachments_from_urls: buildIdBodyToolInputSchema({
     bodyObjectSchema: invoiceAttachmentsBodySchema,
   }),
+  COUNT_apply_multiple_credits_to_single_invoice: buildIdBodyToolInputSchema({
+    bodyObjectSchema: applyMultipleCreditsToInvoiceBodySchema,
+  }),
+  // Deprecated alias for COUNT_apply_multiple_credits_to_single_invoice — kept so callers using the pre-rename name don't break.
   COUNT_apply_multiple_credits_to_invoice: buildIdBodyToolInputSchema({
     bodyObjectSchema: applyMultipleCreditsToInvoiceBodySchema,
   }),
+  COUNT_apply_single_credit_to_multiple_invoices: buildIdBodyToolInputSchema({
+    bodyObjectSchema: applyCreditToMultipleInvoicesBodySchema,
+  }),
+  // Deprecated alias for COUNT_apply_single_credit_to_multiple_invoices — kept so callers using the pre-rename name don't break.
   COUNT_apply_credit_to_multiple_invoices: buildIdBodyToolInputSchema({
     bodyObjectSchema: applyCreditToMultipleInvoicesBodySchema,
   }),
   COUNT_remove_invoice_credit: buildIdBodyToolInputSchema({ bodyObjectSchema: removeInvoiceCreditBodySchema }),
+  COUNT_unassign_invoice_transaction: buildIdBodyToolInputSchema({
+    bodyObjectSchema: removeInvoiceTransactionBodySchema,
+  }),
+  // Deprecated alias for COUNT_unassign_invoice_transaction — kept so callers using the pre-rename name don't break.
   COUNT_remove_invoice_transaction: buildIdBodyToolInputSchema({
     bodyObjectSchema: removeInvoiceTransactionBodySchema,
   }),
 
-  COUNT_list_recurring_invoice_templates: buildQueryToolInputSchema({
-    queryObjectSchema: listRecurringInvoiceTemplatesQuerySchema,
-  }),
+  COUNT_list_recurring_invoice_templates: listPaginationQuerySchema,
   COUNT_get_recurring_invoice_template: genericIdSchema,
   COUNT_create_recurring_invoice_template: buildBodyToolInputSchema({
     bodyObjectSchema: createRecurringInvoiceTemplateBodySchema,
@@ -214,7 +231,9 @@ const TOOL_INPUT_SCHEMAS: Record<string, z.ZodType<Record<string, unknown>>> = {
   COUNT_update_recurring_invoice_template: genericIdBodySchema,
   COUNT_delete_recurring_invoice_template: genericIdSchema,
   COUNT_pause_recurring_invoice_template: genericIdOptionalBodySchema,
-  COUNT_resume_recurring_invoice_template: genericIdOptionalBodySchema,
+  COUNT_resume_recurring_invoice_template: buildIdBodyToolInputSchema({
+    bodyObjectSchema: resumeRecurringInvoiceTemplateBodySchema,
+  }),
 
   COUNT_list_bills: buildQueryToolInputSchema({ queryObjectSchema: listBillsQuerySchema }),
   COUNT_get_bill: genericIdSchema,
@@ -262,6 +281,21 @@ const TOOL_INPUT_SCHEMAS: Record<string, z.ZodType<Record<string, unknown>>> = {
   COUNT_generate_trial_balance: buildQueryToolInputSchema({ queryObjectSchema: trialBalanceReportQuerySchema }),
   COUNT_generate_profit_and_loss: buildQueryToolInputSchema({ queryObjectSchema: profitAndLossReportQuerySchema }),
   COUNT_generate_balance_sheet: buildQueryToolInputSchema({ queryObjectSchema: balanceSheetReportQuerySchema }),
+  COUNT_generate_aged_receivables_report: buildQueryToolInputSchema({
+    queryObjectSchema: agedReceivablesReportQuerySchema,
+  }),
+  COUNT_generate_aged_payables_report: buildQueryToolInputSchema({
+    queryObjectSchema: agedPayablesReportQuerySchema,
+  }),
+  COUNT_generate_sales_by_product_service_report: buildQueryToolInputSchema({
+    queryObjectSchema: salesByProductServiceReportQuerySchema,
+  }),
+  COUNT_generate_sales_by_customer_report: buildQueryToolInputSchema({
+    queryObjectSchema: salesByCustomerReportQuerySchema,
+  }),
+  COUNT_generate_customer_activity_report: buildQueryToolInputSchema({
+    queryObjectSchema: customerActivityReportQuerySchema,
+  }),
 
   COUNT_list_budgets: buildQueryToolInputSchema({ queryObjectSchema: listBudgetsQuerySchema }),
   COUNT_get_overall_budget: genericListQuerySchema,
@@ -282,6 +316,7 @@ const TOOL_INPUT_SCHEMAS: Record<string, z.ZodType<Record<string, unknown>>> = {
   }),
   COUNT_publish_budget: buildIdBodyToolInputSchema({ bodyObjectSchema: publishBudgetBodySchema, optionalBody: true }),
   COUNT_archive_budget: genericIdOptionalBodySchema,
+  COUNT_delete_budget: genericIdSchema,
   COUNT_duplicate_budget: buildIdBodyToolInputSchema({ bodyObjectSchema: duplicateBudgetBodySchema }),
 
   COUNT_get_workspace_stats: buildQueryToolInputSchema({ queryObjectSchema: workspaceStatsQuerySchema }),
@@ -295,6 +330,13 @@ const TOOL_INPUT_SCHEMAS: Record<string, z.ZodType<Record<string, unknown>>> = {
     bodyObjectSchema: completeReconciliationBodySchema,
     optionalBody: true,
   }),
+
+  COUNT_list_connections: buildEmptyToolInputSchema(),
+  COUNT_get_connection: genericIdSchema,
+  COUNT_revoke_connection: genericIdSchema,
+  COUNT_create_connect_link: buildEmptyToolInputSchema(),
+  COUNT_complete_connect_link: buildBodyToolInputSchema({ bodyObjectSchema: completeConnectLinkBodySchema }),
+  COUNT_create_reconnect_link: genericIdSchema,
 };
 
 export interface ToolOutputShapeNote {

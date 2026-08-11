@@ -29,26 +29,28 @@ export const MCP_PLAYBOOKS: McpPlaybook[] = [
         stepNumber: 1,
         instruction: 'Resolve customer and product UUIDs.',
         toolName: 'COUNT_resolve_references',
-        inputGuidance: 'customerName and/or product names; alternatively list_customers and list_products.',
+        inputGuidance: 'customerName and/or productName; alternatively list_customers and list_products.',
       },
       {
         stepNumber: 2,
         instruction: 'Create the invoice in draft state.',
         toolName: 'COUNT_create_invoice',
         inputGuidance:
-          'body: { customerUuid, date, products: [{ productUuid, quantity, unitPrice }], optional dueDate, tagUuids }.',
+          'body: { customerUuid, date, dueDate, products: [{ productUuid, quantity, unitPrice }], optional tagUuids }. dueDate is effectively required for invoiceType "invoice"/"estimate" (400 without it) despite being schema-optional.',
       },
       {
         stepNumber: 3,
-        instruction: 'Approve the draft invoice (posts journals).',
+        instruction: 'Approve the draft invoice (posts journals), then verify it actually took.',
         toolName: 'COUNT_approve_invoice',
-        inputGuidance: 'id: invoice UUID from create response id field.',
+        inputGuidance:
+          'id: invoice UUID from create response id field. Follow up with COUNT_get_invoice and check approved/isDraft on the response rather than trusting the 200 status alone — an empty-body approve call can be a no-op.',
       },
       {
         stepNumber: 4,
         instruction: 'Send the invoice to the customer.',
         toolName: 'COUNT_send_invoice',
-        inputGuidance: 'id: same invoice UUID. Optional body recipients, subject, message, attachPdf.',
+        inputGuidance:
+          'id: same invoice UUID. Optional body: to (recipient email, defaults to the customer\'s email), subject, message, sendCopy. cc/bcc/attachPdf/recipients are not real fields on this endpoint.',
       },
       {
         stepNumber: 5,
@@ -404,6 +406,81 @@ export const MCP_PLAYBOOKS: McpPlaybook[] = [
         instruction: 'Optional — deep-dive actuals for a specific period or category with a P&L report.',
         toolName: 'COUNT_generate_profit_and_loss',
         inputGuidance: 'query: { startDate, endDate, basis: "accrual" } under top-level query key.',
+      },
+    ],
+  },
+  {
+    id: 'activate_recurring_invoice_template',
+    title: 'Create a recurring invoice template and actually make it active',
+    summary:
+      'New templates default to isDraft:true and stay invisible/inactive even after "resuming" them — this playbook walks through the extra step that\'s easy to miss.',
+    relatedPlaybookIds: ['create_invoice_and_send'],
+    relatedKnowledgeTopicIds: ['recurring_invoice_template_draft_trap', 'invoice_lifecycle'],
+    keywords: ['recurring invoice', 'subscription', 'template', 'isDraft', 'resume', 'activate'],
+    steps: [
+      {
+        stepNumber: 1,
+        instruction: 'Resolve customer and product UUIDs.',
+        toolName: 'COUNT_resolve_references',
+        inputGuidance: 'customerName and/or productName; alternatively list_customers and list_products.',
+      },
+      {
+        stepNumber: 2,
+        instruction: 'Create the template.',
+        toolName: 'COUNT_create_recurring_invoice_template',
+        inputGuidance:
+          'body: { customerUuid, date, dueDate, products: [...], recurrencePattern }. Note the response will have isDraft: true — this is the default and the template will NOT generate invoices yet.',
+      },
+      {
+        stepNumber: 3,
+        instruction: 'Explicitly activate the template by clearing isDraft — do not skip this step.',
+        toolName: 'COUNT_update_recurring_invoice_template',
+        inputGuidance:
+          'id: template UUID from step 2. body: { isDraft: false, nextInvoiceDate: "<first scheduled date>" }. Always include nextInvoiceDate on this call (and every future update) — omitting it silently nulls it out even when it is not the field you meant to change.',
+      },
+      {
+        stepNumber: 4,
+        instruction: 'Confirm the template is now active and visible.',
+        toolName: 'COUNT_list_recurring_invoice_templates',
+        inputGuidance:
+          'This tool only ever shows isDraft:false templates. If the template you just activated doesn\'t appear, re-check step 3 rather than assuming a listing bug. COUNT_get_recurring_invoice_template by UUID works regardless of isDraft and is useful for debugging.',
+      },
+    ],
+  },
+  {
+    id: 'apply_credit_memo_to_invoice',
+    title: 'Apply a credit memo to an invoice (and fix an approved invoice mistake)',
+    summary:
+      'There is no revert_to_draft endpoint — correcting an approved invoice means applying a credit memo, not editing the original. Covers the customer-match and draft/paid constraints that trip this up.',
+    relatedPlaybookIds: ['create_invoice_and_send'],
+    relatedKnowledgeTopicIds: ['credit_memo_application_rules', 'invoice_lifecycle'],
+    keywords: ['credit memo', 'apply credit', 'correct invoice', 'reverse invoice', 'refund'],
+    steps: [
+      {
+        stepNumber: 1,
+        instruction: 'Create the credit memo for the SAME customer as the invoice you need to correct.',
+        toolName: 'COUNT_create_invoice',
+        inputGuidance:
+          'body: { invoiceType: "memo", customerUuid: "<same customer as the target invoice>", date, products: [...] }. A memo for a different customer than the target invoice will always fail to apply later — double-check customerUuid now.',
+      },
+      {
+        stepNumber: 2,
+        instruction: 'Approve the memo (memos follow the same draft → approved lifecycle as invoices).',
+        toolName: 'COUNT_approve_invoice',
+        inputGuidance: 'id: memo UUID from step 1. Verify with COUNT_get_invoice afterward — see invoice_lifecycle.',
+      },
+      {
+        stepNumber: 3,
+        instruction: 'Apply the approved memo to the target invoice.',
+        toolName: 'COUNT_apply_multiple_credits_to_single_invoice',
+        inputGuidance:
+          'id: target invoice UUID. body: { creditMemos: [{ id: "<memo-uuid>", amount: <decimal> }] }. Both the invoice and memo must be approved (non-draft) and belong to the same customer, and the memo must not already be fully applied/paid — 400 otherwise.',
+      },
+      {
+        stepNumber: 4,
+        instruction: 'Confirm the invoice open balance decreased by the applied amount.',
+        toolName: 'COUNT_get_invoice',
+        inputGuidance: 'Same invoice UUID as step 3.',
       },
     ],
   },
