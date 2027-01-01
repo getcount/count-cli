@@ -205,6 +205,7 @@ export async function executeCountPartnerTool(params: ExecuteToolParams): Promis
       query: getQuery({ input }),
       body: getBody({ input }),
       requiresUserAuth: tool.requiresUserAuth,
+      safeRetry: tool.method === 'POST' && !tool.readOnly,
     });
 
     return successResult({ result: response });
