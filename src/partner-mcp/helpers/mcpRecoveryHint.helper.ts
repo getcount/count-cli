@@ -1,4 +1,4 @@
-import { getToolDefinition } from '../tools/definitions.js';
+import { getToolDefinition, toolDefinitions } from '../tools/definitions.js';
 
 export interface McpRecoveryHint {
   summary: string;
@@ -60,7 +60,43 @@ function resolveDocumentLifecycleContext(params: ResolveDocumentLifecycleContext
   return null;
 }
 
+/** True when a POST write ended without a clear answer, so the record may or may not be there. */
+function mayAlreadyBeSaved(params: BuildMcpRecoveryHintParams): boolean {
+  const { toolName = '', statusCode, message = '' } = params;
+  const toolDefinition = getToolDefinition({ toolName });
+  if (toolDefinition?.method !== 'POST' || toolDefinition.readOnly || !toolDefinition.requiresUserAuth) {
+    return false;
+  }
+
+  return statusCode === 408 || statusCode === 502 || (statusCode === 409 && /definitive outcome/i.test(message));
+}
+
+interface FindListToolNameParams {
+  toolName?: string;
+}
+
+/** COUNT_bulk_create_transactions (/partners/transactions/bulk) gives COUNT_list_transactions. */
+function findListToolName(params: FindListToolNameParams): string | undefined {
+  const { toolName = '' } = params;
+  const pathTemplate = getToolDefinition({ toolName })?.pathTemplate ?? '';
+  const collectionPath = pathTemplate.split('/').slice(0, 3).join('/');
+  const readTools = toolDefinitions.filter((_tool) => _tool.method === 'GET');
+  const listTool =
+    readTools.find((_tool) => _tool.pathTemplate === pathTemplate) ??
+    readTools.find((_tool) => _tool.pathTemplate === collectionPath);
+  return listTool?.name;
+}
+
 const RECOVERY_HINT_RULES: RecoveryHintRule[] = [
+  {
+    matches: (params) => mayAlreadyBeSaved(params),
+    build: (params) => ({
+      summary:
+        'COUNT may have saved this, or may still be saving it. Wait a minute, look for the record, and call this tool again only if it is missing.',
+      knowledgeTopic: 'partner_error_handling',
+      suggestedNextTools: [findListToolName({ toolName: params.toolName }) ?? 'COUNT_knowledge'],
+    }),
+  },
   {
     matches: (params) =>
       params.toolName === 'COUNT_create_account' &&

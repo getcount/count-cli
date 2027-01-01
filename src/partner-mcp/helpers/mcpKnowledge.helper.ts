@@ -279,7 +279,7 @@ export const MCP_KNOWLEDGE_TOPICS: McpKnowledgeTopic[] = [
     summary:
       'MCP errors return { message, statusCode, responseBody, _mcpRecoveryHint }. There is no structured errors[] array — fix the message and use validate_payload before retrying writes.',
     relatedTopicIds: ['partner_error_hygiene', 'rate_limits_and_throttling', 'describe_endpoint'],
-    keywords: ['400', '401', '404', '429', '500', 'error', 'retry', 'validation'],
+    keywords: ['400', '401', '404', '408', '429', '500', '502', 'error', 'retry', 'timeout', 'validation'],
     content: [
       'MCP tool failures set isError: true. The JSON is in content[0].text:',
       '{ "message": "...", "statusCode": 400, "responseBody": { ... }, "_mcpRecoveryHint": { ... } }',
@@ -289,6 +289,7 @@ export const MCP_KNOWLEDGE_TOPICS: McpKnowledgeTopic[] = [
       '- 401 — auth failure. MCP auto-refreshes once; if it still fails, reconnect or refresh tokens.',
       '- 403 — workspace not authorized for this credential. Check COUNT_list_workspaces / OAuth consent.',
       '- 404 — entity UUID not found in workspace. Re-resolve via COUNT_resolve_references or list_* tools.',
+      '- 408 / 502 — no reply. Writes were already retried with the same Idempotency-Key, and the record may be saved. Look for it before calling the tool again.',
       '- 429 — rate limit (type RATE_LIMITED). Back off — see rate_limits_and_throttling topic.',
       '- 500 — server error. Share responseBody.requestId when present; do not retry blindly.',
       '',

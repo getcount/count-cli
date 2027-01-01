@@ -20,6 +20,8 @@ export interface RequestParams {
   body?: JsonObject;
   requiresUserAuth?: boolean;
   retryOnUnauthorized?: boolean;
+  /** POST calls that save something: send an Idempotency-Key and ask again with it when no reply arrives. */
+  safeRetry?: boolean;
 }
 
 export type JsonValue = string | number | boolean | null | JsonObject | JsonValue[];
